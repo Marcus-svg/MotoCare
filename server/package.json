@@ -1,0 +1,8 @@
+{
+  "name": "motocare-api",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Servidor REST de demonstração do projeto MotoCare",
+  "scripts": {"start": "node server.js", "test": "node smoke_test.js && node advanced_test.js"},
+  "engines": {"node": ">=20"}
+}

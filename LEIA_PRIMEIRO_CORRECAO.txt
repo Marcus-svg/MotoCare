@@ -1,0 +1,13 @@
+MotoCare Pro 3.0 - correção do flutter analyze
+
+Correções:
+- Labels com valores em R$: escapar o caractere $ dentro de strings Dart.
+- Substituir sintaxe de lista com if por elementos null-aware.
+- Incluir chaves nos if/else do menu de ações.
+- Substituir concatenação de strings por literais adjacentes.
+- Atualizar API de PDF: TableHelper.fromTextArray.
+- Incluir chaves no if da tela de resumo.
+
+Instalação: extraia este ZIP na raiz do projeto MotoCare com substituição de arquivos.
+Este pacote contém SOMENTE 3 arquivos Dart. Não modifica servidor, banco ou assets.
+Após instalar, execute: flutter analyze; flutter test; flutter run -d chrome

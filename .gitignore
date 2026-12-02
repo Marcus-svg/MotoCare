@@ -1,0 +1,19 @@
+# Flutter / IDE
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+.idea/
+*.iml
+.flutter-plugins*
+android/local.properties
+android/key.properties
+**/ephemeral/
+# Backend generated data
+server/data/
+backup_pro/
+flutter_application_1/
+server/node_modules/
+*.zip
+*.bak
