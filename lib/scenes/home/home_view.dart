@@ -5,104 +5,44 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../catalog/popular_motorcycles.dart';
 import '../../core/formatters.dart';
-import '../../core/garage_controller.dart';
-import '../../core/garage_repository.dart';
 import '../../core/pro_insights.dart';
 import '../../core/pro_repository.dart';
-import '../../core/session_controller.dart';
+import '../../core/result.dart';
 import '../../models/maintenance_record.dart';
 import '../../models/motorcycle.dart';
 import '../../ui/tft_ui.dart';
-import '../catalog/popular_motorcycles_view.dart';
-import '../maintenance/maintenance_form_view.dart';
-import '../motorcycles/motorcycle_detail_view.dart';
-import '../motorcycles/motorcycle_form_view.dart';
-import '../pro/inspection_view.dart';
-import '../pro/pro_form_view.dart';
-import '../pro/pro_hub_view.dart';
+import 'home_coordinator.dart';
+import 'home_view_model.dart';
 
 class HomeView extends StatefulWidget {
-  const HomeView({required this.session, super.key});
+  const HomeView({
+    required this.viewModel,
+    required this.coordinator,
+    this.ownsViewModel = false,
+    super.key,
+  });
 
-  final SessionController session;
+  final HomeViewModel viewModel;
+  final HomeCoordinator coordinator;
+  final bool ownsViewModel;
 
   @override
   State<HomeView> createState() => _HomeViewState();
 }
 
 class _HomeViewState extends State<HomeView> {
-  late final GarageController garage;
-  late final ProRepository proRepo;
-
-  int tab = 0;
-  String category = 'Todas';
-  String historyQuery = '';
-  String planFilter = 'all';
-
-  List<RecordMap> plans = [];
-  List<RecordMap> fuels = [];
-  bool plansLoading = false;
-  String? _loadedPlansBikeId;
-  int _loadedRevision = -1;
+  HomeViewModel get vm => widget.viewModel;
+  HomeCoordinator get coordinator => widget.coordinator;
 
   @override
   void initState() {
     super.initState();
-    proRepo = ProRepository(widget.session.api);
-    garage = GarageController(GarageRepository(widget.session.api));
-    garage.addListener(_onGarageChanged);
-    garage.load();
-  }
-
-  void _onGarageChanged() {
-    if (!mounted) return;
-    final bike = garage.selectedBike;
-    if (bike == null) {
-      _loadedPlansBikeId = null;
-      plans = [];
-      fuels = [];
-      plansLoading = false;
-    } else if (bike.id != _loadedPlansBikeId ||
-        garage.revision != _loadedRevision) {
-      _loadPlans(bike.id, garage.revision);
-    }
-    setState(() {});
-  }
-
-  Future<void> _loadPlans(String bikeId, int revision) async {
-    _loadedPlansBikeId = bikeId;
-    _loadedRevision = revision;
-    plansLoading = true;
-    try {
-      final results = await Future.wait<List<RecordMap>>([
-        proRepo.list('plans', bikeId),
-        proRepo.list('fuels', bikeId).catchError((_) => <RecordMap>[]),
-      ]);
-      if (!mounted || garage.selectedBike?.id != bikeId) return;
-      setState(() {
-        plans = results[0];
-        fuels = results[1];
-        plansLoading = false;
-      });
-    } catch (_) {
-      if (mounted && garage.selectedBike?.id == bikeId) {
-        setState(() => plansLoading = false);
-      }
-    }
-  }
-
-  Future<void> _refreshAll() async {
-    await garage.load();
-    final bike = garage.selectedBike;
-    if (bike != null) {
-      await _loadPlans(bike.id, garage.revision);
-    }
+    vm.initialize();
   }
 
   @override
   void dispose() {
-    garage.removeListener(_onGarageChanged);
-    garage.dispose();
+    if (widget.ownsViewModel) vm.dispose();
     super.dispose();
   }
 
@@ -114,12 +54,21 @@ class _HomeViewState extends State<HomeView> {
     }
   }
 
+  void _showResult(Result<String> result) {
+    switch (result) {
+      case Success(:final value):
+        _snack(value);
+      case Failure(:final message):
+        _snack(message);
+    }
+  }
+
   Future<void> _bikeForm({Motorcycle? bike, PopularMotorcycle? preset}) async {
-    final ok = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) =>
-            MotorcycleFormView(garage: garage, bike: bike, preset: preset),
-      ),
+    final ok = await coordinator.openBikeForm(
+      context,
+      garage: vm.garage,
+      bike: bike,
+      preset: preset,
     );
     if (ok == true) {
       HapticFeedback.mediumImpact();
@@ -128,9 +77,7 @@ class _HomeViewState extends State<HomeView> {
   }
 
   Future<void> _chooseModel() async {
-    final selection = await Navigator.of(context).push<CatalogSelection>(
-      MaterialPageRoute(builder: (_) => const PopularMotorcyclesView()),
-    );
+    final selection = await coordinator.openCatalog(context);
     if (selection == null || !mounted) return;
     if (selection.isCustom) {
       await _bikeForm();
@@ -143,18 +90,15 @@ class _HomeViewState extends State<HomeView> {
     MaintenanceRecord? record,
     String? initialPlanId,
   ]) async {
-    if (garage.selectedBike == null) {
+    if (vm.selectedBike == null) {
       _snack('Cadastre uma moto antes de registrar manutenção.');
       return;
     }
-    final ok = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => MaintenanceFormView(
-          garage: garage,
-          record: record,
-          initialPlanId: initialPlanId,
-        ),
-      ),
+    final ok = await coordinator.openMaintenanceForm(
+      context,
+      garage: vm.garage,
+      record: record,
+      initialPlanId: initialPlanId,
     );
     if (ok == true) {
       HapticFeedback.mediumImpact();
@@ -205,12 +149,7 @@ class _HomeViewState extends State<HomeView> {
     )) {
       return;
     }
-    try {
-      await garage.deleteBike(bike);
-      _snack('Moto removida.');
-    } catch (e) {
-      _snack('Erro ao excluir: $e');
-    }
+    _showResult(await vm.deleteBike(bike));
   }
 
   Future<void> _deleteRecord(MaintenanceRecord record) async {
@@ -220,85 +159,56 @@ class _HomeViewState extends State<HomeView> {
     )) {
       return;
     }
-    try {
-      await garage.deleteRecord(record);
-      _snack('Manutenção removida.');
-    } catch (e) {
-      _snack('Erro ao excluir: $e');
-    }
+    _showResult(await vm.deleteRecord(record));
   }
 
   Future<void> _updateMileage() async {
-    final bike = garage.selectedBike;
+    final bike = vm.selectedBike;
     if (bike == null) return;
     final newMileage = await showOdometerUpdateSheet(context, bike);
     if (newMileage == null || !mounted) return;
-    try {
-      await garage.saveBike(bike.copyWith(mileage: newMileage));
-      _snack('Odômetro atualizado para ${kmBr(newMileage)} km.');
-    } catch (e) {
-      _snack('Erro ao atualizar: $e');
-    }
+    _showResult(await vm.updateMileage(newMileage));
   }
 
   Future<void> _openPro([String section = 'home']) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ProHubView(
-          session: widget.session,
-          garage: garage,
-          initialSection: section,
-        ),
-      ),
+    await coordinator.openProSection(
+      context,
+      session: vm.session,
+      garage: vm.garage,
+      section: section,
     );
-    final bike = garage.selectedBike;
-    if (mounted && bike != null) {
-      await _loadPlans(bike.id, garage.revision);
-    }
+    if (mounted) await vm.reloadSideData();
   }
 
   Future<void> _editPlanItem([RecordMap? item]) async {
-    final bike = garage.selectedBike;
+    final bike = vm.selectedBike;
     if (bike == null) return;
-    final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => ProFormView(
-          repo: proRepo,
-          bike: bike,
-          resource: 'plans',
-          existing: item,
-        ),
-      ),
+    final saved = await coordinator.openProForm(
+      context,
+      repo: vm.proRepo,
+      bike: bike,
+      resource: 'plans',
+      existing: item,
     );
     if (saved == true && mounted) {
       HapticFeedback.mediumImpact();
       _snack('Plano atualizado.');
-      await _loadPlans(bike.id, garage.revision);
+      await vm.reloadSideData();
     }
   }
 
   Future<void> _deletePlanItem(RecordMap item) async {
-    final bike = garage.selectedBike;
-    if (bike == null) return;
     if (!await _confirm(
       'Excluir item do plano?',
       'O item "${item['title']}" será removido permanentemente.',
     )) {
       return;
     }
-    try {
-      await proRepo.remove('plans', item['id'].toString());
-      if (mounted) {
-        _snack('Item removido.');
-        await _loadPlans(bike.id, garage.revision);
-      }
-    } catch (e) {
-      _snack('Erro ao excluir: $e');
-    }
+    _showResult(await vm.deletePlanItem(item));
   }
 
   Future<void> _openQuickActions() async {
-    final bike = garage.selectedBike;
+    final bike = vm.selectedBike;
     if (bike == null) {
       await _chooseModel();
       return;
@@ -311,50 +221,42 @@ class _HomeViewState extends State<HomeView> {
       case QuickActionChoice.odometer:
         await _updateMileage();
       case QuickActionChoice.fuel:
-        final saved = await Navigator.of(context).push<bool>(
-          MaterialPageRoute(
-            builder: (_) =>
-                ProFormView(repo: proRepo, bike: bike, resource: 'fuels'),
-          ),
+        final saved = await coordinator.openProForm(
+          context,
+          repo: vm.proRepo,
+          bike: bike,
+          resource: 'fuels',
         );
         if (saved == true && mounted) {
           HapticFeedback.mediumImpact();
           _snack('Abastecimento registrado.');
-          await _loadPlans(bike.id, garage.revision);
+          await vm.reloadSideData();
         }
       case QuickActionChoice.inspection:
-        await Navigator.of(context).push<bool>(
-          MaterialPageRoute(
-            builder: (_) => InspectionView(
-              repo: proRepo,
-              bike: bike,
-              email: widget.session.email ?? '',
-            ),
-          ),
+        await coordinator.openInspection(
+          context,
+          repo: vm.proRepo,
+          bike: bike,
+          email: vm.session.email ?? '',
         );
     }
   }
 
   Future<void> _openBikeDetail(Motorcycle bike) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => MotorcycleDetailView(garage: garage, bikeId: bike.id),
-      ),
+    await coordinator.openBikeDetail(
+      context,
+      garage: vm.garage,
+      bikeId: bike.id,
     );
-    final selected = garage.selectedBike;
-    if (mounted && selected != null) {
-      await _loadPlans(selected.id, garage.revision);
-    }
+    if (mounted) await vm.reloadSideData();
   }
 
   Future<void> _openGarageSheet() async {
     await showGarageSwitcherSheet(
       context,
-      motorcycles: garage.motorcycles,
-      selectedBikeId: garage.selectedBike?.id,
-      onSelect: (id) {
-        garage.chooseBike(id);
-      },
+      motorcycles: vm.motorcycles,
+      selectedBikeId: vm.selectedBike?.id,
+      onSelect: vm.chooseBike,
       onDetails: _openBikeDetail,
       onEdit: (bike) => _bikeForm(bike: bike),
       onDelete: _deleteBike,
@@ -393,10 +295,7 @@ class _HomeViewState extends State<HomeView> {
                         children: [
                           const Text('Valor', style: MotoCareText.tabularCaption),
                           const Spacer(),
-                          Text(
-                            moneyBr(record.cost),
-                            style: MotoCareText.kpi,
-                          ),
+                          Text(moneyBr(record.cost), style: MotoCareText.kpi),
                         ],
                       ),
                       Divider(color: tft.border, height: 20),
@@ -404,13 +303,19 @@ class _HomeViewState extends State<HomeView> {
                         children: [
                           const Text('Data', style: MotoCareText.tabularCaption),
                           const Spacer(),
-                          Text(dateBr(record.date), style: MotoCareText.tabularBody),
+                          Text(
+                            dateBr(record.date),
+                            style: MotoCareText.tabularBody,
+                          ),
                         ],
                       ),
                       Divider(color: tft.border, height: 20),
                       Row(
                         children: [
-                          const Text('Odômetro', style: MotoCareText.tabularCaption),
+                          const Text(
+                            'Odômetro',
+                            style: MotoCareText.tabularCaption,
+                          ),
                           const Spacer(),
                           Text(
                             '${kmBr(record.mileage)} km',
@@ -418,7 +323,8 @@ class _HomeViewState extends State<HomeView> {
                           ),
                         ],
                       ),
-                      if (record.nextDueKm != null || record.nextDueDate != null) ...[
+                      if (record.nextDueKm != null ||
+                          record.nextDueDate != null) ...[
                         Divider(color: tft.border, height: 20),
                         Row(
                           children: [
@@ -528,12 +434,14 @@ class _HomeViewState extends State<HomeView> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              widget.session.name ?? 'Piloto',
-                              style: Theme.of(sheetContext).textTheme.titleMedium,
+                              vm.session.name ?? 'Piloto',
+                              style: Theme.of(
+                                sheetContext,
+                              ).textTheme.titleMedium,
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              widget.session.email ?? '',
+                              vm.session.email ?? '',
                               style: MotoCareText.tabularCaption,
                             ),
                           ],
@@ -557,7 +465,7 @@ class _HomeViewState extends State<HomeView> {
                   icon: Icons.logout,
                   onPressed: () {
                     Navigator.of(sheetContext).pop();
-                    widget.session.logout();
+                    vm.logout();
                   },
                 ),
               ],
@@ -571,258 +479,155 @@ class _HomeViewState extends State<HomeView> {
   @override
   Widget build(BuildContext context) {
     final tft = context.tft;
-    final bike = garage.selectedBike;
-
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 16,
-        title: bike == null
-            ? const Text('MotoCare')
-            : InkWell(
-                key: const Key('garage_switcher_pill'),
-                onTap: _openGarageSheet,
-                borderRadius: BorderRadius.circular(999),
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 44),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tft.surface,
+    return ListenableBuilder(
+      listenable: vm,
+      builder: (context, _) {
+        final bike = vm.selectedBike;
+        return Scaffold(
+          appBar: AppBar(
+            titleSpacing: 16,
+            title: bike == null
+                ? const Text('MotoCare')
+                : InkWell(
+                    key: const Key('garage_switcher_pill'),
+                    onTap: _openGarageSheet,
                     borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: tft.border),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.two_wheeler, size: 18, color: tft.accent),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          bike.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 44),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tft.surface,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: tft.border),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.two_wheeler, size: 18, color: tft.accent),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              bike.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.keyboard_arrow_down,
+                            size: 18,
+                            color: tft.textSecondary,
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.keyboard_arrow_down,
-                        size: 18,
-                        color: tft.textSecondary,
-                      ),
-                    ],
+                    ),
                   ),
+            actions: [
+              IconButton(
+                tooltip: 'Atualizar dados',
+                icon: const Icon(Icons.refresh_outlined),
+                onPressed: vm.loading ? null : vm.refreshAll,
+              ),
+              IconButton(
+                tooltip: 'Minha conta',
+                icon: const Icon(Icons.account_circle_outlined),
+                onPressed: _account,
+              ),
+              const SizedBox(width: 4),
+            ],
+          ),
+          floatingActionButton: vm.loading
+              ? null
+              : bike == null
+                  ? FloatingActionButton.extended(
+                      key: const Key('add_first_bike_fab'),
+                      onPressed: _chooseModel,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Adicionar moto'),
+                    )
+                  : FloatingActionButton.extended(
+                      key: const Key('quick_action_fab'),
+                      onPressed: _openQuickActions,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Ação rápida'),
+                    ),
+          bottomNavigationBar: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: tft.border)),
+            ),
+            child: NavigationBar(
+              key: const Key('bottom_nav'),
+              selectedIndex: vm.tab,
+              onDestinationSelected: (value) {
+                if (value == vm.tab) return;
+                HapticFeedback.selectionClick();
+                vm.selectTab(value);
+              },
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.speed_outlined),
+                  selectedIcon: Icon(Icons.speed),
+                  label: 'Início',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.build_circle_outlined),
+                  selectedIcon: Icon(Icons.build_circle),
+                  label: 'Manutenções',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.history),
+                  selectedIcon: Icon(Icons.history),
+                  label: 'Histórico',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.payments_outlined),
+                  selectedIcon: Icon(Icons.payments),
+                  label: 'Gastos',
+                ),
+              ],
+            ),
+          ),
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 940),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: vm.loading
+                      ? const StateView.loading(
+                          message: 'Carregando painel da sua moto...',
+                        )
+                      : vm.error != null
+                          ? StateView.error(
+                              message: vm.error!,
+                              onRetry: vm.refreshAll,
+                            )
+                          : AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 220),
+                              switchInCurve: Curves.easeOutCubic,
+                              child: KeyedSubtree(
+                                key: ValueKey('tab_${vm.tab}'),
+                                child: switch (vm.tab) {
+                                  0 => _inicioTab(),
+                                  1 => _manutencoesTab(),
+                                  2 => _historicoTab(),
+                                  _ => _gastosTab(),
+                                },
+                              ),
+                            ),
                 ),
               ),
-        actions: [
-          IconButton(
-            tooltip: 'Atualizar dados',
-            icon: const Icon(Icons.refresh_outlined),
-            onPressed: garage.loading ? null : _refreshAll,
-          ),
-          IconButton(
-            tooltip: 'Minha conta',
-            icon: const Icon(Icons.account_circle_outlined),
-            onPressed: _account,
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      floatingActionButton: garage.loading
-          ? null
-          : bike == null
-              ? FloatingActionButton.extended(
-                  key: const Key('add_first_bike_fab'),
-                  onPressed: _chooseModel,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Adicionar moto'),
-                )
-              : FloatingActionButton.extended(
-                  key: const Key('quick_action_fab'),
-                  onPressed: _openQuickActions,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Ação rápida'),
-                ),
-      bottomNavigationBar: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: tft.border)),
-        ),
-        child: NavigationBar(
-          key: const Key('bottom_nav'),
-          selectedIndex: tab,
-          onDestinationSelected: (value) {
-            if (value == tab) return;
-            HapticFeedback.selectionClick();
-            setState(() => tab = value);
-          },
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.speed_outlined),
-              selectedIcon: Icon(Icons.speed),
-              label: 'Início',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.build_circle_outlined),
-              selectedIcon: Icon(Icons.build_circle),
-              label: 'Manutenções',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.history),
-              selectedIcon: Icon(Icons.history),
-              label: 'Histórico',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.payments_outlined),
-              selectedIcon: Icon(Icons.payments),
-              label: 'Gastos',
-            ),
-          ],
-        ),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 940),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: garage.loading
-                  ? const StateView.loading(
-                      message: 'Carregando painel da sua moto...',
-                    )
-                  : garage.error != null
-                      ? StateView.error(
-                          message: garage.error!,
-                          onRetry: _refreshAll,
-                        )
-                      : AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 220),
-                          switchInCurve: Curves.easeOutCubic,
-                          child: KeyedSubtree(
-                            key: ValueKey('tab_$tab'),
-                            child: switch (tab) {
-                              0 => _inicioTab(),
-                              1 => _manutencoesTab(),
-                              2 => _historicoTab(),
-                              _ => _gastosTab(),
-                            },
-                          ),
-                        ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-
-  ({
-    String state,
-    String label,
-    String? nextLabel,
-    String? nextDetail,
-    double? progress,
-  }) _clusterStatus(Motorcycle bike) {
-    final overduePlans = plans
-        .where((p) => (p['due'] as Map?)?['state'] == 'overdue')
-        .length;
-    final upcomingPlans = plans
-        .where((p) => (p['due'] as Map?)?['state'] == 'upcoming')
-        .length;
-    final okPlans = plans
-        .where((p) => (p['due'] as Map?)?['state'] == 'ok')
-        .length;
-
-    final linkedPlanIds = {
-      for (final p in plans)
-        if ((p['due'] as Map?)?['state'] == 'overdue' ||
-            (p['due'] as Map?)?['state'] == 'upcoming')
-          p['id']?.toString(),
-    };
-
-    final overdueAlerts = garage.alerts
-        .where(
-          (a) =>
-              a.status == MaintenanceDue.overdue &&
-              !linkedPlanIds.contains(a.record.planId),
-        )
-        .length;
-    final upcomingAlerts = garage.alerts
-        .where(
-          (a) =>
-              a.status == MaintenanceDue.upcoming &&
-              !linkedPlanIds.contains(a.record.planId),
-        )
-        .length;
-
-    final totalOverdue = overduePlans + overdueAlerts;
-    final totalUpcoming = upcomingPlans + upcomingAlerts;
-
-    String state = 'unknown';
-    String label = 'Sem histórico confirmado';
-    if (totalOverdue > 0) {
-      state = 'overdue';
-      label = '$totalOverdue prazo(s) vencido(s)';
-    } else if (totalUpcoming > 0) {
-      state = 'upcoming';
-      label = '$totalUpcoming revisão(ões) próxima(s)';
-    } else if (okPlans > 0) {
-      state = 'ok';
-      label = 'Manutenção em dia';
-    }
-
-    // Busca o próximo marco em km (entre planos e alertas de manutenção)
-    int? nearestDueKm;
-    int? intervalBase;
-    String? nearestTitle;
-
-    for (final p in plans) {
-      final due = p['due'];
-      if (due is Map && due['nextKm'] is num) {
-        final target = (due['nextKm'] as num).toInt();
-        if (nearestDueKm == null || target < nearestDueKm) {
-          nearestDueKm = target;
-          intervalBase = (p['intervalKm'] as num?)?.toInt();
-          nearestTitle = p['title']?.toString();
-        }
-      }
-    }
-    for (final a in garage.alerts) {
-      final target = a.record.nextDueKm;
-      if (target != null && (nearestDueKm == null || target < nearestDueKm)) {
-        nearestDueKm = target;
-        intervalBase = target - a.record.mileage;
-        nearestTitle = a.record.title;
-      }
-    }
-
-    if (nearestDueKm == null) {
-      return (
-        state: state,
-        label: label,
-        nextLabel: null,
-        nextDetail: null,
-        progress: null,
-      );
-    }
-
-    final remaining = nearestDueKm - bike.mileage;
-    final span = (intervalBase != null && intervalBase > 0)
-        ? intervalBase
-        : (bike.alertKm > 0 ? bike.alertKm * 4 : 3000);
-    final pct = remaining <= 0 ? 1.0 : (1.0 - (remaining / span)).clamp(0.08, 1.0);
-
-    return (
-      state: state,
-      label: label,
-      nextLabel: nearestTitle ?? 'Próxima revisão aos ${kmBr(nearestDueKm)} km',
-      nextDetail: remaining <= 0
-          ? '+${kmBr(-remaining)} km vencido'
-          : 'Faltam ${kmBr(remaining)} km',
-      progress: pct,
+        );
+      },
     );
   }
 
@@ -846,14 +651,14 @@ class _HomeViewState extends State<HomeView> {
   }
 
   Widget _inicioTab() {
-    final bike = garage.selectedBike;
+    final bike = vm.selectedBike;
     if (bike == null) return _emptyGarageView();
 
     final tft = context.tft;
-    final cluster = _clusterStatus(bike);
+    final cluster = vm.clusterStatusFor(bike);
 
     return RefreshIndicator(
-      onRefresh: _refreshAll,
+      onRefresh: vm.refreshAll,
       child: ListView(
         padding: const EdgeInsets.only(top: 12, bottom: 104),
         children: [
@@ -864,7 +669,7 @@ class _HomeViewState extends State<HomeView> {
             nextServiceLabel: cluster.nextLabel,
             nextServiceDetail: cluster.nextDetail,
             progress: cluster.progress,
-            onStatusTap: () => setState(() => tab = 1),
+            onStatusTap: () => vm.selectTab(1),
             onUpdateMileage: _updateMileage,
           ),
           const SizedBox(height: 16),
@@ -873,21 +678,21 @@ class _HomeViewState extends State<HomeView> {
               Expanded(
                 child: MetricTile(
                   label: 'Total investido',
-                  value: moneyBr(garage.totalSpent),
+                  value: moneyBr(vm.maintTotal),
                   icon: Icons.payments_outlined,
-                  subtitle: '${garage.filteredRecords.length} serviço(s)',
-                  onTap: () => setState(() => tab = 3),
+                  subtitle: '${vm.filteredRecords.length} serviço(s)',
+                  onTap: () => vm.selectTab(3),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: MetricTile(
                   label: 'Este mês',
-                  value: moneyBr(garage.spentThisMonth),
+                  value: moneyBr(vm.spentThisMonth),
                   icon: Icons.calendar_today_outlined,
                   iconColor: tft.statusOk,
                   subtitle: 'Gasto mensal',
-                  onTap: () => setState(() => tab = 3),
+                  onTap: () => vm.selectTab(3),
                 ),
               ),
             ],
@@ -896,12 +701,12 @@ class _HomeViewState extends State<HomeView> {
           _sectionBar(
             'PRÓXIMAS REVISÕES',
             actionLabel: 'Ver plano',
-            onAction: () => setState(() => tab = 1),
+            onAction: () => vm.selectTab(1),
           ),
           const SizedBox(height: 10),
-          if (garage.alerts.isEmpty)
+          if (vm.alerts.isEmpty)
             TftCard(
-              onTap: () => setState(() => tab = 1),
+              onTap: () => vm.selectTab(1),
               child: Row(
                 children: [
                   Container(
@@ -926,7 +731,7 @@ class _HomeViewState extends State<HomeView> {
                           style: Theme.of(context).textTheme.titleSmall,
                         ),
                         const SizedBox(height: 3),
-                        Text(
+                        const Text(
                           'Confira seu plano preventivo para definir prazos do manual.',
                           style: MotoCareText.tabularCaption,
                         ),
@@ -938,7 +743,7 @@ class _HomeViewState extends State<HomeView> {
               ),
             )
           else
-            for (final alert in garage.alerts) ...[
+            for (final alert in vm.alerts) ...[
               MaintenanceAlertCard(
                 alert: alert,
                 onTap: () => _recordForm(alert.record),
@@ -949,10 +754,10 @@ class _HomeViewState extends State<HomeView> {
           _sectionBar(
             'ÚLTIMOS SERVIÇOS',
             actionLabel: 'Ver histórico',
-            onAction: () => setState(() => tab = 2),
+            onAction: () => vm.selectTab(2),
           ),
           const SizedBox(height: 10),
-          if (garage.filteredRecords.isEmpty)
+          if (vm.filteredRecords.isEmpty)
             TftCard(
               onTap: () => _recordForm(),
               child: Row(
@@ -969,7 +774,7 @@ class _HomeViewState extends State<HomeView> {
               ),
             )
           else
-            for (final record in garage.filteredRecords.take(3)) ...[
+            for (final record in vm.filteredRecords.take(3)) ...[
               _serviceCard(record, compact: true),
               const SizedBox(height: 12),
             ],
@@ -978,34 +783,15 @@ class _HomeViewState extends State<HomeView> {
     );
   }
 
-  int _planOrder(RecordMap item) => switch ((item['due'] as Map?)?['state']) {
-    'overdue' => 0,
-    'upcoming' => 1,
-    'ok' => 2,
-    _ => 3,
-  };
-
   Widget _manutencoesTab() {
-    final bike = garage.selectedBike;
+    final bike = vm.selectedBike;
     if (bike == null) return _emptyGarageView();
 
     final tft = context.tft;
-    int countState(String s) =>
-        plans.where((x) => (x['due'] as Map?)?['state'] == s).length;
-
-    final filteredPlans = (planFilter == 'all'
-            ? [...plans]
-            : plans
-                .where(
-                  (x) =>
-                      ((x['due'] as Map?)?['state']?.toString() ?? 'unknown') ==
-                      planFilter,
-                )
-                .toList())
-      ..sort((a, b) => _planOrder(a).compareTo(_planOrder(b)));
+    final filteredPlans = vm.sortedFilteredPlans;
 
     return RefreshIndicator(
-      onRefresh: _refreshAll,
+      onRefresh: vm.refreshAll,
       child: ListView(
         padding: const EdgeInsets.only(top: 12, bottom: 104),
         children: [
@@ -1062,11 +848,11 @@ class _HomeViewState extends State<HomeView> {
               ),
             ],
           ),
-          if (garage.alerts.isNotEmpty) ...[
+          if (vm.alerts.isNotEmpty) ...[
             const SizedBox(height: 18),
             const Text('ALERTAS DE SERVIÇOS', style: MotoCareText.overline),
             const SizedBox(height: 10),
-            for (final alert in garage.alerts) ...[
+            for (final alert in vm.alerts) ...[
               MaintenanceAlertCard(
                 alert: alert,
                 onTap: () => _recordForm(alert.record),
@@ -1076,36 +862,36 @@ class _HomeViewState extends State<HomeView> {
           ],
           const SizedBox(height: 16),
           FilterPillBar<String>(
-            selected: planFilter,
-            onSelected: (v) => setState(() => planFilter = v),
+            selected: vm.planFilter,
+            onSelected: vm.setPlanFilter,
             options: [
               FilterPillOption(
                 value: 'all',
                 label: 'Todos',
-                count: plans.length,
+                count: vm.plans.length,
               ),
               FilterPillOption(
                 value: 'overdue',
                 label: 'Vencidos',
-                count: countState('overdue'),
+                count: vm.countPlanState('overdue'),
                 accentColor: tft.statusOverdue,
               ),
               FilterPillOption(
                 value: 'upcoming',
                 label: 'Próximos',
-                count: countState('upcoming'),
+                count: vm.countPlanState('upcoming'),
                 accentColor: tft.statusWarning,
               ),
               FilterPillOption(
                 value: 'unknown',
                 label: 'Sem histórico',
-                count: countState('unknown'),
+                count: vm.countPlanState('unknown'),
                 accentColor: tft.statusUnknown,
               ),
               FilterPillOption(
                 value: 'ok',
                 label: 'Em dia',
-                count: countState('ok'),
+                count: vm.countPlanState('ok'),
                 accentColor: tft.statusOk,
               ),
             ],
@@ -1133,13 +919,13 @@ class _HomeViewState extends State<HomeView> {
             ),
           ],
           const SizedBox(height: 14),
-          if (plansLoading)
+          if (vm.plansLoading)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 32),
               child: Center(child: CircularProgressIndicator()),
             )
           else if (filteredPlans.isEmpty)
-            TftCard(
+            const TftCard(
               child: Text(
                 'Nenhum item do plano neste filtro.',
                 style: MotoCareText.tabularCaption,
@@ -1285,21 +1071,14 @@ class _HomeViewState extends State<HomeView> {
   }
 
   Widget _historicoTab() {
-    final bike = garage.selectedBike;
+    final bike = vm.selectedBike;
     if (bike == null) return _emptyGarageView();
 
     final tft = context.tft;
-    final q = historyQuery.trim().toLowerCase();
-    final records = garage.filteredRecords.where((r) {
-      if (category != 'Todas' && r.category != category) return false;
-      if (q.isEmpty) return true;
-      return r.title.toLowerCase().contains(q) ||
-          r.category.toLowerCase().contains(q) ||
-          r.description.toLowerCase().contains(q);
-    }).toList();
+    final records = vm.filteredHistory;
 
     return RefreshIndicator(
-      onRefresh: _refreshAll,
+      onRefresh: vm.refreshAll,
       child: ListView(
         padding: const EdgeInsets.only(top: 12, bottom: 104),
         children: [
@@ -1307,9 +1086,9 @@ class _HomeViewState extends State<HomeView> {
           const SizedBox(height: 4),
           Text(
             '${records.length} registro(s)',
-            style: Theme.of(
-              context,
-            ).textTheme.titleLarge?.copyWith(fontFeatures: MotoCareText.tabular),
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              fontFeatures: MotoCareText.tabular,
+            ),
           ),
           const SizedBox(height: 12),
           AppTextField(
@@ -1317,17 +1096,17 @@ class _HomeViewState extends State<HomeView> {
             label: 'Buscar no histórico',
             hint: 'Serviço, peça ou observação...',
             prefixIcon: Icons.search,
-            onChanged: (value) => setState(() => historyQuery = value),
+            onChanged: vm.setHistoryQuery,
           ),
           const SizedBox(height: 12),
           FilterPillBar<String>(
-            selected: category,
-            onSelected: (value) => setState(() => category = value),
+            selected: vm.category,
+            onSelected: vm.setCategory,
             options: [
               FilterPillOption(
                 value: 'Todas',
                 label: 'Todas',
-                count: garage.filteredRecords.length,
+                count: vm.filteredRecords.length,
               ),
               for (final cat in MaintenanceRecord.categories)
                 FilterPillOption(value: cat, label: cat),
@@ -1483,29 +1262,15 @@ class _HomeViewState extends State<HomeView> {
   }
 
   Widget _gastosTab() {
-    final bike = garage.selectedBike;
+    final bike = vm.selectedBike;
     if (bike == null) return _emptyGarageView();
 
     final tft = context.tft;
-    final records = garage.filteredRecords;
-    final expenses = <String, double>{};
-    for (final record in records) {
-      expenses.update(
-        record.category,
-        (total) => total + record.cost,
-        ifAbsent: () => record.cost,
-      );
-    }
-    final sorted = expenses.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final maintTotal = garage.totalSpent;
-    final fuelTotal = ProInsights.sumCosts(fuels, 'total');
-    final combinedTotal = maintTotal + fuelTotal;
-    final avgConsumption = ProInsights.fuelAverage(fuels);
-    final average = records.isEmpty ? 0.0 : maintTotal / records.length;
+    final sorted = vm.expensesByCategory;
+    final avgConsumption = vm.avgConsumption;
 
     return RefreshIndicator(
-      onRefresh: _refreshAll,
+      onRefresh: vm.refreshAll,
       child: ListView(
         padding: const EdgeInsets.only(top: 12, bottom: 104),
         children: [
@@ -1519,10 +1284,10 @@ class _HomeViewState extends State<HomeView> {
                   style: MotoCareText.overline,
                 ),
                 const SizedBox(height: 6),
-                Text(moneyBr(combinedTotal), style: MotoCareText.heroMoney),
+                Text(moneyBr(vm.combinedTotal), style: MotoCareText.heroMoney),
                 const SizedBox(height: 4),
                 Text(
-                  'Manutenção (${moneyBr(maintTotal)}) + Combustível (${moneyBr(fuelTotal)})',
+                  'Manutenção (${moneyBr(vm.maintTotal)}) + Combustível (${moneyBr(vm.fuelTotal)})',
                   style: MotoCareText.tabularCaption,
                 ),
                 const SizedBox(height: 16),
@@ -1537,7 +1302,7 @@ class _HomeViewState extends State<HomeView> {
                           const Text('ESTE MÊS', style: MotoCareText.overline),
                           const SizedBox(height: 4),
                           Text(
-                            moneyBr(garage.spentThisMonth),
+                            moneyBr(vm.spentThisMonth),
                             style: MotoCareText.kpi,
                           ),
                         ],
@@ -1552,7 +1317,10 @@ class _HomeViewState extends State<HomeView> {
                             style: MotoCareText.overline,
                           ),
                           const SizedBox(height: 4),
-                          Text(moneyBr(average), style: MotoCareText.kpi),
+                          Text(
+                            moneyBr(vm.averageServiceCost),
+                            style: MotoCareText.kpi,
+                          ),
                         ],
                       ),
                     ),
@@ -1573,7 +1341,7 @@ class _HomeViewState extends State<HomeView> {
                   icon: Icons.local_gas_station_outlined,
                   subtitle: avgConsumption == null
                       ? '2+ tanques cheios'
-                      : '${fuels.length} abastecimento(s)',
+                      : '${vm.fuels.length} abastecimento(s)',
                   onTap: () => _openPro('fuels'),
                 ),
               ),
@@ -1581,7 +1349,7 @@ class _HomeViewState extends State<HomeView> {
               Expanded(
                 child: MetricTile(
                   label: 'Combustível',
-                  value: moneyBr(fuelTotal),
+                  value: moneyBr(vm.fuelTotal),
                   icon: Icons.ev_station_outlined,
                   iconColor: tft.statusOk,
                   subtitle: 'Total registrado',
@@ -1594,7 +1362,7 @@ class _HomeViewState extends State<HomeView> {
           const Text('MANUTENÇÃO POR CATEGORIA', style: MotoCareText.overline),
           const SizedBox(height: 10),
           if (sorted.isEmpty)
-            TftCard(
+            const TftCard(
               child: Text(
                 'Sem manutenções registradas. Os gráficos aparecerão aqui quando você lançar serviços.',
                 style: MotoCareText.tabularCaption,
@@ -1608,7 +1376,9 @@ class _HomeViewState extends State<HomeView> {
                     CategoryBar(
                       label: entry.key,
                       amount: moneyBr(entry.value),
-                      share: maintTotal == 0 ? 0 : entry.value / maintTotal,
+                      share: vm.maintTotal == 0
+                          ? 0
+                          : entry.value / vm.maintTotal,
                     ),
                 ],
               ),

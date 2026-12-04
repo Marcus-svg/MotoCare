@@ -8,9 +8,10 @@ import 'package:motocare/core/api_client.dart';
 import 'package:motocare/core/auth_storage.dart';
 import 'package:motocare/core/session_controller.dart';
 import 'package:motocare/models/motorcycle.dart';
+import 'package:motocare/scenes/catalog/catalog_factory.dart';
 import 'package:motocare/scenes/catalog/popular_motorcycles_view.dart';
-import 'package:motocare/scenes/home/home_view.dart';
-import 'package:motocare/scenes/motorcycles/motorcycle_detail_view.dart';
+import 'package:motocare/scenes/home/home_factory.dart';
+import 'package:motocare/scenes/motorcycles/motorcycle_factory.dart';
 import 'package:motocare/core/garage_controller.dart';
 import 'package:motocare/core/garage_repository.dart';
 import 'package:motocare/ui/tft_ui.dart';
@@ -210,7 +211,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: MotoCareTheme.dark(),
-        home: HomeView(session: session),
+        home: HomeFactory.make(session: session),
       ),
     );
     await tester.pumpAndSettle();
@@ -310,7 +311,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: MotoCareTheme.dark(),
-        home: MotorcycleDetailView(garage: garage, bikeId: 'm1'),
+        home: MotorcycleFactory.makeDetail(garage: garage, bikeId: 'm1'),
       ),
     );
     await tester.pumpAndSettle();
@@ -344,7 +345,7 @@ void main() {
               onPressed: () async {
                 picked = await Navigator.of(context).push<CatalogSelection>(
                   MaterialPageRoute(
-                    builder: (_) => const PopularMotorcyclesView(),
+                    builder: (_) => CatalogFactory.make(),
                   ),
                 );
               },

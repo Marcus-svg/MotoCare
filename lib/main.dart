@@ -4,8 +4,8 @@ import 'package:flutter/services.dart';
 import 'core/api_client.dart';
 import 'core/auth_storage.dart';
 import 'core/session_controller.dart';
-import 'scenes/home/home_view.dart';
-import 'scenes/login/login_view.dart';
+import 'scenes/home/home_factory.dart';
+import 'scenes/login/login_factory.dart';
 import 'theme/motocare_theme.dart';
 
 void main() {
@@ -38,17 +38,11 @@ class _MotoCareAppState extends State<MotoCareApp> {
     super.initState();
     api = ApiClient();
     session = SessionController(api, storage: const AuthStorage());
-    session.addListener(_refresh);
     session.initialize();
-  }
-
-  void _refresh() {
-    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    session.removeListener(_refresh);
     session.dispose();
     api.dispose();
     super.dispose();
@@ -57,19 +51,28 @@ class _MotoCareAppState extends State<MotoCareApp> {
   @override
   Widget build(BuildContext context) {
     final tftDark = MotoCareTheme.dark();
-    return MaterialApp(
-      title: 'MotoCare',
-      debugShowCheckedModeBanner: false,
-      theme: tftDark,
-      darkTheme: tftDark,
-      themeMode: ThemeMode.dark,
-      home: session.initializing
-          ? const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
-            )
-          : session.authenticated
-              ? HomeView(key: const ValueKey('home'), session: session)
-              : LoginView(key: const ValueKey('login'), session: session),
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) => MaterialApp(
+        title: 'MotoCare',
+        debugShowCheckedModeBanner: false,
+        theme: tftDark,
+        darkTheme: tftDark,
+        themeMode: ThemeMode.dark,
+        home: session.initializing
+            ? const Scaffold(
+                body: Center(child: CircularProgressIndicator()),
+              )
+            : session.authenticated
+                ? HomeFactory.make(
+                    key: const ValueKey('home'),
+                    session: session,
+                  )
+                : LoginFactory.make(
+                    key: const ValueKey('login'),
+                    session: session,
+                  ),
+      ),
     );
   }
 }

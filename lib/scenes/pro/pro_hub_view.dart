@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:carteira_design_system/carteira_design_system.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,60 +7,44 @@ import 'package:printing/printing.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/formatters.dart';
-import '../../core/garage_controller.dart';
 import '../../core/pro_insights.dart';
 import '../../core/pro_repository.dart';
-import '../../core/session_controller.dart';
-import '../../models/motorcycle.dart';
+import '../../core/result.dart';
 import '../../ui/tft_ui.dart';
-import 'file_view.dart';
-import 'inspection_view.dart';
-import 'pro_form_view.dart';
+import 'pro_factory.dart';
+import 'pro_hub_view_model.dart';
 
 class ProHubView extends StatefulWidget {
   const ProHubView({
-    required this.session,
-    required this.garage,
-    this.initialSection = 'home',
+    required this.viewModel,
+    this.ownsViewModel = false,
     super.key,
   });
 
-  final SessionController session;
-  final GarageController garage;
-  final String initialSection;
+  final ProHubViewModel viewModel;
+  final bool ownsViewModel;
 
   @override
   State<ProHubView> createState() => _ProHubViewState();
 }
 
 class _ProHubViewState extends State<ProHubView> {
-  late final ProRepository repo;
-  final drafts = const InspectionDraftQueue();
-  late String section;
-  bool busy = false;
-  String? error;
-  Map<String, List<RecordMap>> data = {};
-  RecordMap guide = {};
-  String? currentBikeId;
   final question = TextEditingController();
-  RecordMap? lastAnswer;
+
+  ProHubViewModel get vm => widget.viewModel;
 
   @override
   void initState() {
     super.initState();
-    repo = ProRepository(widget.session.api);
-    section = widget.initialSection;
-    _load();
+    vm.load();
   }
 
   @override
   void dispose() {
     question.dispose();
+    if (widget.ownsViewModel) vm.dispose();
     super.dispose();
   }
-
-  Motorcycle? get bike => widget.garage.selectedBike;
-  List<RecordMap> _items(String table) => data[table] ?? [];
 
   void _message(String msg) {
     if (mounted) {
@@ -70,45 +52,13 @@ class _ProHubViewState extends State<ProHubView> {
     }
   }
 
-  Future<void> _load() async {
-    final b = bike;
-    if (b == null) {
-      if (mounted) setState(() { data = {}; busy = false; });
-      return;
-    }
-    setState(() {
-      busy = true;
-      error = null;
-      currentBikeId = b.id;
-    });
-    try {
-      const names = ['plans', 'inspections', 'fuels', 'quotes', 'parts', 'files'];
-      final values = await Future.wait<dynamic>([
-        for (final n in names) repo.list(n, b.id),
-        repo.guide(b.id),
-      ]);
-      if (!mounted || currentBikeId != b.id) return;
-      setState(() {
-        data = {
-          for (var i = 0; i < names.length; i++)
-            names[i]: values[i] as List<RecordMap>,
-        };
-        guide = values.last as RecordMap;
-      });
-    } catch (e) {
-      if (mounted) setState(() => error = e.toString());
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
   Future<void> _openForm(String resource, [RecordMap? existing]) async {
-    final b = bike;
+    final b = vm.bike;
     if (b == null) return;
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => ProFormView(
-          repo: repo,
+        builder: (_) => ProFactory.makeForm(
+          repo: vm.repo,
           bike: b,
           resource: resource,
           existing: existing,
@@ -118,32 +68,34 @@ class _ProHubViewState extends State<ProHubView> {
     if (saved == true) {
       HapticFeedback.mediumImpact();
       _message('Registro salvo.');
-      await _load();
+      await vm.load();
     }
   }
 
   Future<void> _inspect() async {
-    final b = bike;
+    final b = vm.bike;
     if (b == null) return;
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => InspectionView(
-          repo: repo,
+        builder: (_) => ProFactory.makeInspection(
+          repo: vm.repo,
           bike: b,
-          email: widget.session.email ?? '',
+          email: vm.session.email ?? '',
         ),
       ),
     );
-    if (saved == true) await _load();
+    if (saved == true) await vm.load();
   }
 
   Future<void> _attach() async {
-    final b = bike;
+    final b = vm.bike;
     if (b == null) return;
     final ok = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => FileCaptureView(repo: repo, bike: b)),
+      MaterialPageRoute(
+        builder: (_) => ProFactory.makeFileCapture(repo: vm.repo, bike: b),
+      ),
     );
-    if (ok == true) await _load();
+    if (ok == true) await vm.load();
   }
 
   Future<void> _remove(String table, RecordMap row) async {
@@ -168,11 +120,9 @@ class _ProHubViewState extends State<ProHubView> {
       ),
     );
     if (agreed != true) return;
-    try {
-      await repo.remove(table, row['id'].toString());
-      await _load();
-    } catch (e) {
-      _message('Erro: $e');
+    final result = await vm.remove(table, row['id'].toString());
+    if (result case Failure(:final message)) {
+      _message(message);
     }
   }
 
@@ -189,7 +139,7 @@ class _ProHubViewState extends State<ProHubView> {
 
   void _go(String key) {
     HapticFeedback.selectionClick();
-    setState(() => section = key);
+    vm.goTo(key);
   }
 
   Widget _navCard(
@@ -251,56 +201,62 @@ class _ProHubViewState extends State<ProHubView> {
       'assistant': 'Assistente',
       'reports': 'Relatório PDF',
     };
-    return AppScaffold(
-      title: options[section] ?? 'MotoCare Pro',
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.refresh),
-          tooltip: 'Atualizar',
-          onPressed: busy ? null : _load,
-        ),
-      ],
-      bottom: section == 'home' || widget.initialSection != 'home'
-          ? null
-          : DecoratedBox(
-              decoration: BoxDecoration(
-                color: const Color(0xFF14171D),
-                border: Border(top: BorderSide(color: tft.border)),
-              ),
-              child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 6,
-                  ),
-                  child: TextButton.icon(
-                    onPressed: () => _go('home'),
-                    icon: const Icon(Icons.apps),
-                    label: const Text('Ver todos os recursos'),
+    return ListenableBuilder(
+      listenable: vm,
+      builder: (context, _) => AppScaffold(
+        title: options[vm.section] ?? 'MotoCare Pro',
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Atualizar',
+            onPressed: vm.busy ? null : vm.load,
+          ),
+        ],
+        bottom: vm.section == 'home' || vm.initialSection != 'home'
+            ? null
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                  color: const Color(0xFF14171D),
+                  border: Border(top: BorderSide(color: tft.border)),
+                ),
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 6,
+                    ),
+                    child: TextButton.icon(
+                      onPressed: () => _go('home'),
+                      icon: const Icon(Icons.apps),
+                      label: const Text('Ver todos os recursos'),
+                    ),
                   ),
                 ),
               ),
-            ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 940),
-          child: bike == null
-              ? const StateView.empty(
-                  message:
-                      'Cadastre uma moto na garagem para utilizar os recursos.',
-                  icon: Icons.two_wheeler,
-                )
-              : busy
-                  ? const StateView.loading(message: 'Carregando dados...')
-                  : error != null
-                      ? StateView.error(message: error!, onRetry: _load)
-                      : _sectionBody(),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 940),
+            child: vm.bike == null
+                ? const StateView.empty(
+                    message:
+                        'Cadastre uma moto na garagem para utilizar os recursos.',
+                    icon: Icons.two_wheeler,
+                  )
+                : vm.busy
+                    ? const StateView.loading(message: 'Carregando dados...')
+                    : vm.error != null
+                        ? StateView.error(
+                            message: vm.error!,
+                            onRetry: vm.load,
+                          )
+                        : _sectionBody(),
+          ),
         ),
       ),
     );
   }
 
-  Widget _sectionBody() => switch (section) {
+  Widget _sectionBody() => switch (vm.section) {
     'plans' => _plans(),
     'inspections' => _inspections(),
     'fuels' => _fuels(),
@@ -315,13 +271,14 @@ class _ProHubViewState extends State<ProHubView> {
 
   Widget _home() {
     final tft = context.tft;
+    final b = vm.bike!;
     return ListView(
       padding: const EdgeInsets.only(top: 12, bottom: 32),
       children: [
         const Text('CENTRAL DE RECURSOS', style: MotoCareText.overline),
         const SizedBox(height: 4),
         Text(
-          '${bike!.label} • ${bike!.year} • ${kmBr(bike!.mileage)} km',
+          '${b.label} • ${b.year} • ${kmBr(b.mileage)} km',
           style: MotoCareText.tabularCaption.copyWith(
             fontSize: 14,
             color: tft.textPrimary,
@@ -391,26 +348,30 @@ class _ProHubViewState extends State<ProHubView> {
     );
   }
 
-  Widget _header(String overline, String title, String subtitle, VoidCallback onAdd) =>
-      Padding(
-        padding: const EdgeInsets.only(top: 12, bottom: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(overline, style: MotoCareText.overline),
-            const SizedBox(height: 4),
-            Text(title, style: Theme.of(context).textTheme.headlineMedium),
-            const SizedBox(height: 6),
-            Text(subtitle, style: MotoCareText.tabularCaption),
-            const SizedBox(height: 14),
-            AppButton(
-              label: 'Adicionar registro',
-              icon: Icons.add,
-              onPressed: onAdd,
-            ),
-          ],
+  Widget _header(
+    String overline,
+    String title,
+    String subtitle,
+    VoidCallback onAdd,
+  ) => Padding(
+    padding: const EdgeInsets.only(top: 12, bottom: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(overline, style: MotoCareText.overline),
+        const SizedBox(height: 4),
+        Text(title, style: Theme.of(context).textTheme.headlineMedium),
+        const SizedBox(height: 6),
+        Text(subtitle, style: MotoCareText.tabularCaption),
+        const SizedBox(height: 14),
+        AppButton(
+          label: 'Adicionar registro',
+          icon: Icons.add,
+          onPressed: onAdd,
         ),
-      );
+      ],
+    ),
+  );
 
   Widget _row(
     String resource,
@@ -481,7 +442,8 @@ class _ProHubViewState extends State<ProHubView> {
 
   Widget _plans() {
     final tft = context.tft;
-    final rows = _items('plans');
+    final b = vm.bike!;
+    final rows = vm.items('plans');
     int count(String state) =>
         rows.where((x) => (x['due'] as Map?)?['state'] == state).length;
 
@@ -513,8 +475,7 @@ class _ProHubViewState extends State<ProHubView> {
           ],
         ),
         const SizedBox(height: 14),
-        if (bike!.historyStatus == 'unknown' ||
-            bike!.historyStatus == 'partial') ...[
+        if (b.historyStatus == 'unknown' || b.historyStatus == 'partial') ...[
           TftCard(
             accentColor: tft.statusWarning,
             child: const Column(
@@ -564,7 +525,7 @@ class _ProHubViewState extends State<ProHubView> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      ProInsights.planDescription(item, bike!),
+                      ProInsights.planDescription(item, b),
                       style: MotoCareText.tabularCaption,
                     ),
                   ),
@@ -623,7 +584,7 @@ class _ProHubViewState extends State<ProHubView> {
 
   Widget _inspections() {
     final tft = context.tft;
-    final items = _items('inspections')
+    final items = [...vm.items('inspections')]
       ..sort((a, b) => b['date'].toString().compareTo(a['date'].toString()));
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
@@ -638,16 +599,13 @@ class _ProHubViewState extends State<ProHubView> {
           label: 'Enviar rascunhos offline',
           icon: Icons.sync,
           onPressed: () async {
-            try {
-              final sent = await drafts.synchronize(
-                widget.session.email ?? '',
-                bike!.id,
-                repo,
-              );
-              _message('$sent rascunho(s) enviados.');
-              await _load();
-            } catch (e) {
-              _message('Não foi possível sincronizar: $e');
+            final result = await vm.synchronizeDrafts();
+            if (!mounted) return;
+            switch (result) {
+              case Success(:final value):
+                _message(value);
+              case Failure(:final message):
+                _message(message);
             }
           },
         ),
@@ -719,7 +677,7 @@ class _ProHubViewState extends State<ProHubView> {
 
   Widget _fuels() {
     final tft = context.tft;
-    final items = _items('fuels')
+    final items = [...vm.items('fuels')]
       ..sort((a, b) => (b['mileage'] as num).compareTo(a['mileage'] as num));
     final avg = ProInsights.fuelAverage(items);
     final total = ProInsights.sumCosts(items, 'total');
@@ -782,7 +740,7 @@ class _ProHubViewState extends State<ProHubView> {
 
   Widget _quotes() {
     final tft = context.tft;
-    final items = _items('quotes')
+    final items = [...vm.items('quotes')]
       ..sort(
         (a, b) => ((a['partsCost'] as num) + (a['laborCost'] as num)).compareTo(
           (b['partsCost'] as num) + (b['laborCost'] as num),
@@ -822,7 +780,7 @@ class _ProHubViewState extends State<ProHubView> {
 
   Widget _parts() {
     final tft = context.tft;
-    final items = _items('parts');
+    final items = vm.items('parts');
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
       children: [
@@ -857,7 +815,7 @@ class _ProHubViewState extends State<ProHubView> {
   }
 
   Widget _files() {
-    final items = _items('files');
+    final items = vm.items('files');
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
       children: [
@@ -882,8 +840,10 @@ class _ProHubViewState extends State<ProHubView> {
               open: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) =>
-                      StoredImageView(repo: repo, id: item['id'].toString()),
+                  builder: (_) => ProFactory.makeStoredImage(
+                    repo: vm.repo,
+                    id: item['id'].toString(),
+                  ),
                 ),
               ),
             ),
@@ -893,7 +853,7 @@ class _ProHubViewState extends State<ProHubView> {
 
   Widget _safety() {
     final tft = context.tft;
-    final link = guide['officialManualUrl']?.toString() ?? '';
+    final link = vm.guide['officialManualUrl']?.toString() ?? '';
     return ListView(
       padding: const EdgeInsets.only(top: 12, bottom: 32),
       children: [
@@ -930,7 +890,7 @@ class _ProHubViewState extends State<ProHubView> {
           'Consultar recall na Senatran',
           'Consulta oficial com autenticação gov.br',
           Icons.shield_outlined,
-          () => _external(guide['recallUrl']?.toString() ?? ''),
+          () => _external(vm.guide['recallUrl']?.toString() ?? ''),
           color: tft.statusWarning,
         ),
         _navCard(
@@ -943,7 +903,7 @@ class _ProHubViewState extends State<ProHubView> {
         const SizedBox(height: 12),
         const Text('ITENS INFORMATIVOS', style: MotoCareText.overline),
         const SizedBox(height: 10),
-        for (final item in (guide['checklist'] as List? ?? [])) ...[
+        for (final item in (vm.guide['checklist'] as List? ?? [])) ...[
           TftCard(
             padding: EdgeInsets.zero,
             child: Theme(
@@ -973,18 +933,9 @@ class _ProHubViewState extends State<ProHubView> {
   }
 
   Future<void> _ask() async {
-    if (question.text.trim().length < 3) {
-      _message('Escreva uma pergunta.');
-      return;
-    }
-    setState(() => busy = true);
-    try {
-      final response = await repo.answer(bike!.id, question.text.trim());
-      if (mounted) setState(() => lastAnswer = response);
-    } catch (e) {
-      _message('Falha na consulta: $e');
-    } finally {
-      if (mounted) setState(() => busy = false);
+    final result = await vm.askAssistant(question.text);
+    if (result case Failure(:final message)) {
+      _message(message);
     }
   }
 
@@ -1000,7 +951,7 @@ class _ProHubViewState extends State<ProHubView> {
           style: Theme.of(context).textTheme.headlineMedium,
         ),
         const SizedBox(height: 12),
-        TftCard(
+        const TftCard(
           child: Text(
             'Respostas por regras locais e histórico registrado. Não é uma IA generativa nem um diagnóstico mecânico.',
             style: MotoCareText.tabularCaption,
@@ -1015,7 +966,7 @@ class _ProHubViewState extends State<ProHubView> {
         ),
         const SizedBox(height: 12),
         AppButton(label: 'Consultar', icon: Icons.send, onPressed: _ask),
-        if (lastAnswer != null) ...[
+        if (vm.lastAnswer case final answer?) ...[
           const SizedBox(height: 16),
           TftCard(
             accentColor: tft.accent,
@@ -1024,16 +975,16 @@ class _ProHubViewState extends State<ProHubView> {
               children: [
                 const Text('ORIENTAÇÃO', style: MotoCareText.overline),
                 const SizedBox(height: 8),
-                SelectableText(lastAnswer!['answer']?.toString() ?? ''),
+                SelectableText(answer['answer']?.toString() ?? ''),
                 const SizedBox(height: 12),
                 Text(
-                  lastAnswer!['safety']?.toString() ?? '',
+                  answer['safety']?.toString() ?? '',
                   style: TextStyle(color: tft.statusWarning, fontSize: 13),
                 ),
                 const SizedBox(height: 8),
                 TextButton.icon(
                   onPressed: () => Clipboard.setData(
-                    ClipboardData(text: lastAnswer!['answer']?.toString() ?? ''),
+                    ClipboardData(text: answer['answer']?.toString() ?? ''),
                   ),
                   icon: const Icon(Icons.copy, size: 18),
                   label: const Text('Copiar explicação'),
@@ -1047,15 +998,15 @@ class _ProHubViewState extends State<ProHubView> {
   }
 
   Future<void> _exportPdf() async {
-    final b = bike!;
+    final b = vm.bike!;
     final pdf = pw.Document();
-    final maint = widget.garage.maintenance
+    final maint = vm.garage.maintenance
         .where((r) => r.motorcycleId == b.id)
         .toList();
-    final fuels = _items('fuels');
-    final quotes = _items('quotes');
-    final inspections = _items('inspections');
-    final plans = _items('plans');
+    final fuels = vm.items('fuels');
+    final quotes = vm.items('quotes');
+    final inspections = vm.items('inspections');
+    final plans = vm.items('plans');
     pdf.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
@@ -1121,7 +1072,7 @@ class _ProHubViewState extends State<ProHubView> {
           style: Theme.of(context).textTheme.headlineMedium,
         ),
         const SizedBox(height: 8),
-        Text(
+        const Text(
           'Somente dados registrados por você. Fotos e placas não são incluídas na versão compartilhável.',
           style: MotoCareText.tabularCaption,
         ),
@@ -1131,7 +1082,7 @@ class _ProHubViewState extends State<ProHubView> {
             Expanded(
               child: MetricTile(
                 label: 'Manutenções',
-                value: '${widget.garage.filteredRecords.length}',
+                value: '${vm.garage.filteredRecords.length}',
                 icon: Icons.build_outlined,
               ),
             ),
@@ -1139,7 +1090,7 @@ class _ProHubViewState extends State<ProHubView> {
             Expanded(
               child: MetricTile(
                 label: 'Abastecimentos',
-                value: '${_items('fuels').length}',
+                value: '${vm.items('fuels').length}',
                 icon: Icons.local_gas_station_outlined,
                 iconColor: tft.statusOk,
               ),
@@ -1152,7 +1103,7 @@ class _ProHubViewState extends State<ProHubView> {
             Expanded(
               child: MetricTile(
                 label: 'Inspeções',
-                value: '${_items('inspections').length}',
+                value: '${vm.items('inspections').length}',
                 icon: Icons.fact_check_outlined,
                 iconColor: tft.statusWarning,
               ),
@@ -1161,7 +1112,7 @@ class _ProHubViewState extends State<ProHubView> {
             Expanded(
               child: MetricTile(
                 label: 'Orçamentos',
-                value: '${_items('quotes').length}',
+                value: '${vm.items('quotes').length}',
                 icon: Icons.request_quote_outlined,
                 iconColor: tft.textSecondary,
               ),

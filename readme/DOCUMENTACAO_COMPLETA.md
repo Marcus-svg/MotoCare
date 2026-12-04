@@ -48,13 +48,13 @@ MotoCare_Flutter_API_Completo/
     │   │                               # GarageController, repositórios, formatadores e insights
     │   ├── models/                     # Motorcycle e MaintenanceRecord
     │   └── scenes/
-    │       ├── login/                  # Login/Cadastro TFT com AutofillGroup e atalho demo
-    │       ├── home/                   # 4 abas: Início, Manutenções, Histórico e Gastos
-    │       ├── catalog/                # Seletor de motos do Brasil + cadastro manual
-    │       ├── motorcycles/            # Cadastro/Edição e Ficha da Moto (evolução de odômetro)
-    │       ├── maintenance/            # Formulário de manutenção com vínculo ao plano
-    │       └── pro/                    # Inspeção, Abastecimento, Orçamentos, Peças,
-    │                                   # Comprovantes, Segurança/Manuais, Assistente e PDF
+    │       ├── login/                  # MVVM + Factory (LoginViewModel, LoginFactory, LoginView)
+    │       ├── home/                   # MVVM + Coordinator + Factory (4 abas TFT)
+    │       ├── catalog/                # MVVM + Factory (185 modelos / 21 marcas + manual)
+    │       ├── motorcycles/            # MVVM + Factory (Formulário + Ficha com odômetro)
+    │       ├── maintenance/            # MVVM + Factory (Manutenção vinculada ao plano)
+    │       └── pro/                    # MVVM + Factory (Inspeção, Abastecimento, Orçamentos,
+    │                                   # Peças, Comprovantes, Segurança, Assistente e PDF)
     ├── packages/design_system/         # Pacote original carteira_design_system preservado
     ├── server/
     │   ├── server.js                   # API REST principal (auth, motos, manutenções, dashboard)
@@ -471,7 +471,7 @@ flowchart TD
 | **PB-11** | EP-08 Qualidade & Evolução | Como motociclista, quero que o PDF embuta fonte TTF Unicode para renderizar acentos sem perda. | Should | 3 | Planejado |
 | **PB-12** | EP-08 Qualidade & Evolução | Como desenvolvedor, quero migrar o banco JSON para SQLite e armazenar imagens de comprovantes em disco com validação de *magic bytes*. | Must | 8 | Planejado |
 | **PB-13** | EP-08 Qualidade & Evolução | Como motociclista, quero acompanhar vencimentos de documentação (IPVA, Licenciamento, Seguro, CNH) e receber notificações locais de revisão. | Could | 8 | Planejado |
-| **PB-14** | EP-08 Qualidade & Evolução | Como desenvolvedor, quero evoluir as telas para MVVM + Factory + Coordinator + `sealed class Result` (padrão de Mobile II) e migrar imports para `material_ui`. | Should | 8 | Planejado |
+| **PB-14** | EP-08 Qualidade & Evolução | Como desenvolvedor, quero aplicar MVVM completo + Factory + Coordinator + `sealed class Result` + `ListenableBuilder` em todas as cenas (padrão de Mobile II). | Should | 8 | Concluído (v3.0) |
 
 ---
 
