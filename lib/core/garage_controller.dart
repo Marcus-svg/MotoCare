@@ -18,6 +18,7 @@ class GarageController extends ChangeNotifier {
   List<Motorcycle> motorcycles=[];
   List<MaintenanceRecord> maintenance=[];
   String? selectedBikeId;
+  int revision=0;
   Motorcycle? get selectedBike {
     for (final b in motorcycles) { if (b.id == selectedBikeId) return b; }
     return motorcycles.isEmpty ? null : motorcycles.first;
@@ -41,7 +42,7 @@ class GarageController extends ChangeNotifier {
     if (bike==null) return [];
     final result=<DueAlert>[];
     for(final r in latestByService.values) {
-      final status=r.dueAt(bike.mileage);
+      final status=r.dueAt(bike.mileage,alertKm:bike.alertKm,alertDays:bike.alertDays);
       if(status!=MaintenanceDue.none) result.add(DueAlert(r,bike,status));
     }
     result.sort((a,b)=>b.status.index.compareTo(a.status.index));
@@ -59,6 +60,7 @@ class GarageController extends ChangeNotifier {
       if (selectedBikeId==null || !bikes.any((b)=>b.id==selectedBikeId)) {
         selectedBikeId=bikes.isEmpty?null:bikes.first.id;
       }
+      revision++;
     } catch(e) {error=e is ApiException?e.message:'Falha ao carregar informações';}
     finally {loading=false;notifyListeners();}
   }

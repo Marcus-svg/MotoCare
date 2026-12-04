@@ -3,7 +3,13 @@ import 'api_client.dart';
 import 'auth_storage.dart';
 
 class SessionController extends ChangeNotifier {
-  SessionController(this.api, {AuthStorage? storage}) : _storage = storage ?? const AuthStorage();
+  SessionController(this.api, {AuthStorage? storage}) : _storage = storage ?? const AuthStorage() {
+    api.onUnauthorized = () {
+      if (!initializing) {
+        expired();
+      }
+    };
+  }
   final ApiClient api;
   final AuthStorage _storage;
 
@@ -79,7 +85,8 @@ class SessionController extends ChangeNotifier {
     api.token = null;
     name = null;
     email = null;
-    await _storage.clear();
+    error = 'Sessão expirada. Faça login novamente.';
+    await _storage.clear().catchError((Object _) {});
     notifyListeners();
   }
 }

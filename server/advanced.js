@@ -100,7 +100,7 @@ function planStatus(plan,bike,now=new Date()){
   if(monthInterval!==null)dates.push(addCalendarMonths(plan.lastDate,monthInterval));
   dates.sort();
   const nextDay=dates.length?dates[0]:null;
-  const curr=now.toISOString().slice(0,10);
+  const curr=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
   const remainingDays=nextDay?(Date.parse(nextDay+'T00:00:00Z')-Date.parse(curr+'T00:00:00Z'))/86400000:null;
   const overdue=(nextKm!==null&&bike.mileage>=nextKm)||(nextDay!==null&&nextDay<=curr);
   const upcoming=(nextKm!==null&&nextKm-bike.mileage<=(bike.alertKm??500))||
@@ -165,13 +165,14 @@ async function handle(ctx){
     if(req.method==='DELETE'){db[collection].splice(index,1);persist(db);return send(res,204);}
     const value=checkValid(await body(req),collection,db,user);
     if(value.error)return error(res,422,'validation',value.error);
-    // Preservar fonte oficial e marcador de origem dos planos existentes.
-    if(collection==='plans'&&db.plans[index].sourceStatus==='official'){
-      value.value.sourceStatus='official';value.value.sourceLabel=db.plans[index].sourceLabel;
+    // Preservar fonte oficial ou checklist padrão dos planos existentes.
+    if(collection==='plans'&&(db.plans[index].sourceStatus==='official'||db.plans[index].sourceStatus==='general')){
+      value.value.sourceStatus=db.plans[index].sourceStatus;value.value.sourceLabel=db.plans[index].sourceLabel;
       value.value.sourceUrl=db.plans[index].sourceUrl;
     }
     Object.assign(db[collection][index],value.value);persist(db);
-    return send(res,200,db[collection][index]);
+    const updated={...db[collection][index]};if(collection==='files')delete updated.base64;
+    return send(res,200,updated);
   }
   return false;
 }

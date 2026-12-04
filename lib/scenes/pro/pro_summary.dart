@@ -4,8 +4,8 @@ import '../../core/pro_repository.dart';
 import '../../models/motorcycle.dart';
 
 class ProDueSummary extends StatefulWidget {
- const ProDueSummary({required this.bike,required this.api,required this.open,super.key});
- final Motorcycle bike;final ApiClient api;final VoidCallback open;
+ const ProDueSummary({required this.bike,required this.api,required this.open,this.refreshToken=0,super.key});
+ final Motorcycle bike;final ApiClient api;final VoidCallback open;final int refreshToken;
  @override State<ProDueSummary> createState()=>_ProDueSummaryState();
 }
 class _ProDueSummaryState extends State<ProDueSummary> {
@@ -13,7 +13,9 @@ class _ProDueSummaryState extends State<ProDueSummary> {
  @override void initState(){super.initState();plans=ProRepository(widget.api).list('plans',widget.bike.id);}
  @override void didUpdateWidget(covariant ProDueSummary oldWidget){
   super.didUpdateWidget(oldWidget);
-  if(oldWidget.bike.id!=widget.bike.id||oldWidget.bike.mileage!=widget.bike.mileage){
+  if(oldWidget.bike.id!=widget.bike.id||oldWidget.bike.mileage!=widget.bike.mileage||
+     oldWidget.bike.alertKm!=widget.bike.alertKm||oldWidget.bike.alertDays!=widget.bike.alertDays||
+     oldWidget.refreshToken!=widget.refreshToken){
    plans=ProRepository(widget.api).list('plans',widget.bike.id);
   }
  }

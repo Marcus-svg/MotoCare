@@ -34,13 +34,30 @@ const {spawn}=require('node:child_process');const assert=require('node:assert/st
   // Concluir um serviço deve atualizar seu plano e calcular prazo seguinte.
   const performed={motorcycleId:bike.id,category:'Revisão',title:'Revisão registrada',description:'',
     cost:180,mileage:22000,date:'2026-11-01',nextDueKm:null,nextDueDate:null,planId:official.id};
-  r=await api('/maintenances','POST',performed,token);assert.equal(r.status,201);
+  r=await api('/maintenances','POST',performed,token);assert.equal(r.status,201);const performedId=r.data.id;
+  // Serviço retroativo não deve sobrescrever o último registro mais recente do plano.
+  const older={motorcycleId:bike.id,category:'Revisão',title:'Revisão anterior',description:'',
+    cost:150,mileage:16000,date:'2026-05-01',nextDueKm:null,nextDueDate:null,planId:official.id};
+  r=await api('/maintenances','POST',older,token);assert.equal(r.status,201);
   r=await api('/plans?motorcycleId='+bike.id,'GET',null,token);
   const linked=r.data.items.find(x=>x.id===official.id);
   assert.equal(linked.lastKm,22000);
   assert.equal(linked.due.nextKm,28000);
   assert.equal(linked.due.nextDate,'2027-05-01');
   assert.equal(linked.due.state,'ok');
+  // Excluir o serviço mais recente deve recompor o plano para o serviço anterior vinculado.
+  r=await api('/maintenances/'+performedId,'DELETE',null,token);assert.equal(r.status,204);
+  r=await api('/plans?motorcycleId='+bike.id,'GET',null,token);
+  const reverted=r.data.items.find(x=>x.id===official.id);
+  assert.equal(reverted.lastKm,16000);
+  assert.equal(reverted.lastDate,'2026-05-01');
+  // Editar um item de checklist padrão ('general') deve preservar sourceStatus e sourceUrl.
+  const general=r.data.items.find(x=>x.sourceStatus==='general');assert.ok(general,'Item general');
+  r=await api('/plans/'+general.id,'PUT',{motorcycleId:bike.id,title:general.title,category:general.category,
+    action:general.action,intervalKm:3000,intervalDays:null,intervalMonths:null,lastKm:22000,lastDate:'2026-11-01',notes:'ok'},token);
+  assert.equal(r.status,200);
+  assert.equal(r.data.sourceStatus,'general');
+  assert.ok(r.data.sourceUrl.startsWith('https://'));
     const record={motorcycleId:bike.id,date:'2026-11-06',mileage:23000,notes:'observação',
    items:[{key:'pneus',status:'ok'},{key:'freios',status:'attention'},{key:'luzes',status:'ok'},
     {key:'fluidos',status:'ok'},{key:'corrente',status:'unknown'},{key:'comandos',status:'ok'},{key:'descanso',status:'ok'}]};

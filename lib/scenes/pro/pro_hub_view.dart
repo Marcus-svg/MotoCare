@@ -132,8 +132,8 @@ class _ProHubViewState extends State<ProHubView> {
    const SizedBox(height:6),Text(subtitle),const SizedBox(height:12),
    FilledButton.icon(onPressed:onAdd,icon:const Icon(Icons.add),label:const Text('Adicionar registro')),
   ]));
- Widget _row(String resource,RecordMap item,{String? subtitle,String? detail,VoidCallback? open})=>Card(
-  child:ListTile(title:Text(item['title']?.toString()??item['name']?.toString()??item['shop']?.toString()??'Registro'),
+ Widget _row(String resource,RecordMap item,{String? title,String? subtitle,String? detail,VoidCallback? open})=>Card(
+  child:ListTile(title:Text(title??item['title']?.toString()??item['name']?.toString()??item['shop']?.toString()??'Registro'),
    subtitle:Text([?subtitle, ?detail].join('\n')),
    isThreeLine:subtitle!=null&&detail!=null,
    onTap:open??()=>_openForm(resource,item),
@@ -208,7 +208,8 @@ class _ProHubViewState extends State<ProHubView> {
    _header('Abastecimentos','Consumo calculado apenas entre registros de tanque cheio.',()=>_openForm('fuels')),
    Card(child:ListTile(leading:const Icon(Icons.local_gas_station),title:Text(avg==null?'Consumo ainda indisponível':'${avg.toStringAsFixed(1)} km/L'),
     subtitle:Text('Total registrado: ${moneyBr(ProInsights.sumCosts(items,'total'))}. Para calcular consumo, registre dois abastecimentos com tanque cheio.'))),
-   for(final item in items)_row('fuels',{'title':'${item['liters']} L • ${moneyBr((item['total'] as num).toDouble())}',...item},
+   for(final item in items)_row('fuels',item,
+    title:'${item['liters']} L • ${moneyBr((item['total'] as num).toDouble())}',
     subtitle:'${item['date']} • ${item['mileage']} km',detail:item['fullTank']==true?'Tanque cheio':'Abastecimento parcial'),
    if(items.isEmpty)const ListTile(title:Text('Nenhum abastecimento registrado.')),
   ]);
@@ -218,7 +219,8 @@ class _ProHubViewState extends State<ProHubView> {
    (b['partsCost'] as num)+(b['laborCost'] as num)));
   return ListView(padding:const EdgeInsets.all(12),children:[
    _header('Comparar orçamentos','Compare valor, peças, mão de obra e garantia antes de escolher.',()=>_openForm('quotes')),
-   for(final item in items)_row('quotes',{'title':item['shop'],...item},
+   for(final item in items)_row('quotes',item,
+    title:item['shop']?.toString()??'Oficina',
     subtitle:'${item['title']} • ${moneyBr((item['partsCost'] as num)+(item['laborCost'] as num))}',
     detail:'Peças: ${moneyBr(item['partsCost'] as num)} | Mão de obra: ${moneyBr(item['laborCost'] as num)} | Garantia: ${item['warrantyMonths']??'?'} meses'),
    if(items.isEmpty)const ListTile(title:Text('Registre orçamentos para comparar oficinas.')),
@@ -227,7 +229,8 @@ class _ProHubViewState extends State<ProHubView> {
  Widget _parts(){
   return ListView(padding:const EdgeInsets.all(12),children:[
    _header('Peças de referência','Cadastre códigos e fornecedores. A compatibilidade precisa ser confirmada documentalmente.',()=>_openForm('parts')),
-   for(final item in _items('parts'))_row('parts',{'title':item['name'],...item},
+   for(final item in _items('parts'))_row('parts',item,
+     title:item['name']?.toString(),
      subtitle:'Código: ${item['code']==''?'Não informado':item['code']}',
      detail:item['confirmed']==true?'Compatibilidade confirmada pelo usuário':'Compatibilidade não verificada'),
    if(_items('parts').isEmpty)const ListTile(title:Text('Nenhuma peça cadastrada.')),
@@ -236,7 +239,8 @@ class _ProHubViewState extends State<ProHubView> {
  Widget _files(){
   return ListView(padding:const EdgeInsets.all(12),children:[
    _header('Comprovantes e fotos','Fotos em JPG/PNG/WebP, guardadas apenas na API local. Não há OCR automático.',_attach),
-   for(final item in _items('files'))_row('files',{'title':item['title'],...item},subtitle:'${item['date']} • ${item['kind']}',
+   for(final item in _items('files'))_row('files',item,
+    title:item['title']?.toString(),subtitle:'${item['date']} • ${item['kind']}',
     open:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>StoredImageView(repo:repo,id:item['id'].toString())))),
    if(_items('files').isEmpty)const ListTile(title:Text('Nenhuma imagem enviada.')),
   ]);

@@ -19,7 +19,8 @@ const verifyPassword = (password, value) => {
   const calc = hashPassword(password, salt).split(':')[1];
   return crypto.timingSafeEqual(Buffer.from(calc, 'hex'), Buffer.from(saved, 'hex'));
 };
-const today = () => new Date().toISOString().slice(0, 10);
+const today = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 function seedDb() {
   return {
@@ -64,9 +65,11 @@ async function body(req) {
 }
 function safeUser(u){return {id:u.id,name:u.name,email:u.email};}
 function tokenFor(u) {
+  const now=Date.now();
   const token=crypto.randomBytes(32).toString('hex');
   const digest=crypto.createHash('sha256').update(token).digest('hex');
-  db.sessionTokens.push({digest,userId:u.id,expiresAt:Date.now()+30*86400000});
+  db.sessionTokens=db.sessionTokens.filter(s=>s.expiresAt>now);
+  db.sessionTokens.push({digest,userId:u.id,expiresAt:now+30*86400000});
   persist(db);return token;
 }
 function auth(req,res) {
@@ -135,17 +138,53 @@ function validMaintenance(data,existing,user) {
   if(Object.keys(fields).length) return {fields};
   return {value:{...existing,...v,cost:Math.round(v.cost*100)/100}};
 }
-function syncPlanAfterService(rec,userId){
+function latestLinkedMaintenance(planId,motorcycleId,userId){
+  const list=db.maintenance.filter(m=>m.planId===planId&&m.motorcycleId===motorcycleId&&m.userId===userId);
+  if(!list.length)return null;
+  list.sort((a,b)=>b.date.localeCompare(a.date)||(b.mileage-a.mileage)||b.id.localeCompare(a.id));
+  return list[0];
+}
+function isNewerOrEqual(date,mileage,plan){
+  if(!plan.lastDate)return true;
+  if(date>plan.lastDate)return true;
+  if(date===plan.lastDate&&(plan.lastKm==null||mileage>=plan.lastKm))return true;
+  return false;
+}
+function syncPlanAfterService(rec,userId,prev){
+  if(prev?.planId && prev.planId!==rec.planId){
+    const oldPlan=db.plans.find(p=>p.id===prev.planId&&p.userId===userId&&p.motorcycleId===prev.motorcycleId);
+    if(oldPlan && oldPlan.lastDate===prev.date && oldPlan.lastKm===prev.mileage){
+      const fallback=latestLinkedMaintenance(prev.planId,prev.motorcycleId,userId);
+      oldPlan.lastDate=fallback?fallback.date:null;
+      oldPlan.lastKm=fallback?fallback.mileage:null;
+    }
+  }
   if(!rec.planId)return;
   const plan=db.plans.find(p=>p.id===rec.planId&&p.userId===userId&&p.motorcycleId===rec.motorcycleId);
   if(!plan)return;
-  plan.lastKm=rec.mileage;plan.lastDate=rec.date;
+  const latest=latestLinkedMaintenance(rec.planId,rec.motorcycleId,userId)||rec;
+  const editedCurrent=!!prev&&prev.planId===rec.planId&&plan.lastDate===prev.date&&plan.lastKm===prev.mileage;
+  if(editedCurrent||isNewerOrEqual(latest.date,latest.mileage,plan)){
+    plan.lastKm=latest.mileage;plan.lastDate=latest.date;
+  }
+}
+function resyncPlanAfterDelete(removed,userId){
+  if(!removed.planId)return;
+  const plan=db.plans.find(p=>p.id===removed.planId&&p.userId===userId&&p.motorcycleId===removed.motorcycleId);
+  if(!plan)return;
+  if(plan.lastDate===removed.date && plan.lastKm===removed.mileage){
+    const fallback=latestLinkedMaintenance(removed.planId,removed.motorcycleId,userId);
+    plan.lastDate=fallback?fallback.date:null;
+    plan.lastKm=fallback?fallback.mileage:null;
+  }
 }
 function dueInfo(rec,bike) {
+  const alertKm=bike.alertKm??500;
+  const alertDays=bike.alertDays??15;
   const overdueKm=rec.nextDueKm!==null && bike.mileage>=rec.nextDueKm;
   const overdueDate=rec.nextDueDate!==null && rec.nextDueDate <= today();
-  const nearKm=rec.nextDueKm!==null && rec.nextDueKm-bike.mileage<=500;
-  const nearDate=rec.nextDueDate!==null && (Date.parse(rec.nextDueDate)-Date.parse(today()))/(86400000)<=15;
+  const nearKm=rec.nextDueKm!==null && rec.nextDueKm-bike.mileage<=alertKm;
+  const nearDate=rec.nextDueDate!==null && (Date.parse(rec.nextDueDate+'T00:00:00Z')-Date.parse(today()+'T00:00:00Z'))/(86400000)<=alertDays;
   return {overdue:overdueKm||overdueDate, near:overdueKm||overdueDate||nearKm||nearDate};
 }
 
@@ -185,7 +224,7 @@ const server = http.createServer(async (req,res)=>{
       if(!bike)return error(res,404,'not_found','Moto não encontrada');
       if(req.method==='GET')return send(res,200,bike);
       if(req.method==='PUT') {const v=validBike(await body(req),bike);if(v.fields)return error(res,422,'validation','Dados da moto inválidos',v.fields);const previousKm=bike.mileage;Object.assign(bike,v.value);if(bike.mileage>previousKm)db.mileageHistory.push({id:id('km'),userId:user.id,motorcycleId:bike.id,mileage:bike.mileage,date:today()});persist(db);return send(res,200,bike);}
-      if(req.method==='DELETE') {db.motorcycles=db.motorcycles.filter(b=>b.id!==bikeId);db.maintenance=db.maintenance.filter(m=>m.motorcycleId!==bikeId);for(const table of ['plans','inspections','fuels','quotes','parts','files','mileageHistory'])db[table]=db[table].filter(x=>x.motorcycleId!==bikeId);persist(db);return send(res,204);}
+      if(req.method==='DELETE') {db.motorcycles=db.motorcycles.filter(b=>!(b.id===bikeId&&b.userId===user.id));db.maintenance=db.maintenance.filter(m=>!(m.motorcycleId===bikeId&&m.userId===user.id));for(const table of ['plans','inspections','fuels','quotes','parts','files','mileageHistory'])db[table]=db[table].filter(x=>!(x.motorcycleId===bikeId&&x.userId===user.id));persist(db);return send(res,204);}
     }
     if(route==='/maintenances' && req.method==='GET') {
       const bikeFilter=url.searchParams.get('motorcycleId');
@@ -202,8 +241,8 @@ const server = http.createServer(async (req,res)=>{
       const rec=db.maintenance.find(m=>m.id===recId&&m.userId===user.id);
       if(!rec)return error(res,404,'not_found','Manutenção não encontrada');
       if(req.method==='GET')return send(res,200,rec);
-      if(req.method==='PUT') {const v=validMaintenance(await body(req),rec,user);if(v.fields)return error(res,422,'validation','Manutenção inválida',v.fields);Object.assign(rec,v.value);syncPlanAfterService(rec,user.id);persist(db);return send(res,200,rec);}
-      if(req.method==='DELETE') {db.maintenance=db.maintenance.filter(m=>m.id!==recId);persist(db);return send(res,204);}
+      if(req.method==='PUT') {const prev={planId:rec.planId,motorcycleId:rec.motorcycleId,date:rec.date,mileage:rec.mileage};const v=validMaintenance(await body(req),rec,user);if(v.fields)return error(res,422,'validation','Manutenção inválida',v.fields);Object.assign(rec,v.value);syncPlanAfterService(rec,user.id,prev);persist(db);return send(res,200,rec);}
+      if(req.method==='DELETE') {const removed={...rec};db.maintenance=db.maintenance.filter(m=>!(m.id===recId&&m.userId===user.id));resyncPlanAfterDelete(removed,user.id);persist(db);return send(res,204);}
     }
     if(route==='/dashboard'&&req.method==='GET') {
       const bid=url.searchParams.get('motorcycleId');

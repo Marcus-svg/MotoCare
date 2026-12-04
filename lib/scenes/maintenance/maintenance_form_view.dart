@@ -136,7 +136,7 @@ class _MaintenanceFormViewState extends State<MaintenanceFormView> {
         subtitle:Text(nextDate==null?'Não definida':dateBr(nextDate!)),
         trailing:nextDate==null?const Icon(Icons.add):IconButton(tooltip:'Limpar data',icon:const Icon(Icons.close),onPressed:()=>setState(()=>nextDate=null)),
         onTap:()=>_pickDate(future:true))),
-      const Gap.md(),const Text('Você define o prazo. O aplicativo avisa quando faltar até 500 km ou 15 dias, ou se o prazo estiver vencido.'),
+      const Gap.md(),Text('Você define o prazo. O aplicativo avisa quando faltar até ${widget.garage.motorcycles.where((b)=>b.id==bikeId).firstOrNull?.alertKm ?? 500} km ou ${widget.garage.motorcycles.where((b)=>b.id==bikeId).firstOrNull?.alertDays ?? 15} dias, ou se o prazo estiver vencido.'),
       const Gap.xl(),AppButton(label:widget.record==null?'Salvar manutenção':'Salvar alterações',onPressed:saving?null:_save,isLoading:saving,icon:Icons.save_outlined),
       const Gap.sm(),AppButton.text(label:'Cancelar',onPressed:saving?null:()=>Navigator.pop(context)),
       const Gap.xxl(),

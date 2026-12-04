@@ -28,6 +28,7 @@ class _HomeViewState extends State<HomeView> {
   late final GarageController garage;
   int tab = 0;
   String category = 'Todas';
+  int proRefreshCount = 0;
 
   @override
   void initState() {
@@ -170,9 +171,10 @@ class _HomeViewState extends State<HomeView> {
     }
   }
 
-  void _openPro([String section='home']){
-    Navigator.of(context).push(MaterialPageRoute(builder:(_)=>ProHubView(
+  Future<void> _openPro([String section='home']) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>ProHubView(
       session:widget.session,garage:garage,initialSection:section)));
+    if (mounted) setState(() => proRefreshCount++);
   }
 
   Future<void> _account() async {
@@ -323,7 +325,12 @@ class _HomeViewState extends State<HomeView> {
           _selector(),
           const Gap.md(),
           _motorcycleHero(bike),
-          ProDueSummary(bike:bike,api:widget.session.api,open:()=>_openPro('plans')),
+          ProDueSummary(
+            bike: bike,
+            api: widget.session.api,
+            refreshToken: garage.revision + proRefreshCount,
+            open: () => _openPro('plans'),
+          ),
           Card(child:ListTile(leading:const Icon(Icons.shield_outlined),
             title:const Text('Inspeção e segurança'),
             subtitle:const Text('Checklist de pré-pilotagem, manuais e recalls'),

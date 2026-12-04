@@ -26,6 +26,7 @@ class ApiClient {
 
   final http.Client _client;
   String? token;
+  void Function()? onUnauthorized;
 
   Future<dynamic> get(String path) => _send('GET', path);
   Future<dynamic> post(String path, [Map<String, dynamic>? data]) => _send('POST', path, data);
@@ -44,6 +45,9 @@ class ApiClient {
       final streamed = await _client.send(request).timeout(const Duration(seconds: 12));
       final response = await http.Response.fromStream(streamed).timeout(const Duration(seconds: 12));
       if (response.statusCode == 204) return null;
+      if (response.statusCode == 401 && token != null && path != '/auth/logout') {
+        onUnauthorized?.call();
+      }
       dynamic decoded;
       try {
         decoded = jsonDecode(utf8.decode(response.bodyBytes));

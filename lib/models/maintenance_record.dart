@@ -38,14 +38,14 @@ class MaintenanceRecord {
     'planId':planId,
   };
 
-  MaintenanceDue dueAt(int currentMileage, {DateTime? now}) {
+  MaintenanceDue dueAt(int currentMileage, {DateTime? now, int alertKm = 500, int alertDays = 15}) {
     final today = now ?? DateTime.now();
     final calendarDay = DateTime(today.year,today.month,today.day);
     final overdueKm = nextDueKm != null && currentMileage >= nextDueKm!;
     final overdueDate = nextDueDate != null && !DateTime(nextDueDate!.year,nextDueDate!.month,nextDueDate!.day).isAfter(calendarDay);
     if (overdueKm || overdueDate) return MaintenanceDue.overdue;
-    final nearKm = nextDueKm != null && nextDueKm! - currentMileage <= 500;
-    final nearDate = nextDueDate != null && nextDueDate!.difference(calendarDay).inDays <= 15;
+    final nearKm = nextDueKm != null && nextDueKm! - currentMileage <= alertKm;
+    final nearDate = nextDueDate != null && nextDueDate!.difference(calendarDay).inDays <= alertDays;
     return (nearKm || nearDate) ? MaintenanceDue.upcoming : MaintenanceDue.none;
   }
 }

@@ -123,8 +123,14 @@ class _ProFormViewState extends State<ProFormView> {
             readOnly:f.kind==FieldKind.date,
             onTap:f.kind==FieldKind.date?()=>_chooseDate(f):null,
             decoration:InputDecoration(labelText:f.label,border:const OutlineInputBorder(),
-              suffixIcon:f.kind==FieldKind.date?IconButton(icon:const Icon(Icons.event),
-                onPressed:()=>_chooseDate(f)):null)),
+              suffixIcon:f.kind==FieldKind.date
+                ? Row(mainAxisSize:MainAxisSize.min,children:[
+                    if(!f.required && inputs[f.key]!.text.isNotEmpty)
+                      IconButton(tooltip:'Limpar data',icon:const Icon(Icons.close),
+                        onPressed:()=>setState(()=>inputs[f.key]!.clear())),
+                    IconButton(icon:const Icon(Icons.event),onPressed:()=>_chooseDate(f)),
+                  ])
+                : null)),
         ],
         if(widget.resource=='fuels')SwitchListTile(
           title:const Text('Enchi o tanque completamente'),
