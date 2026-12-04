@@ -83,9 +83,9 @@ function auth(req,res) {
 function validBike(data, existing) {
   const fields={};
   const v={
-    brand: String(data.brand??'').trim(), model:String(data.model??'').trim(),
-    year:Number(data.year), plate:String(data.plate??'').trim().toUpperCase(),
-    mileage:Number(data.mileage), notes:String(data.notes??'').trim(),
+    brand: String(data.brand??'').trim().slice(0,60), model:String(data.model??'').trim().slice(0,80),
+    year:Number(data.year), plate:String(data.plate??'').trim().toUpperCase().slice(0,16),
+    mileage:Number(data.mileage), notes:String(data.notes??'').trim().slice(0,500),
     variant:String(data.variant??existing?.variant??'').trim().slice(0,80),
     usage:['urban','intense','mixed','occasional'].includes(data.usage)?data.usage:(existing?.usage||'urban'),
     historyStatus:['complete','partial','unknown'].includes(data.historyStatus)?data.historyStatus:(existing?.historyStatus||'unknown'),
@@ -94,17 +94,8 @@ function validBike(data, existing) {
     alertDays:data.alertDays===undefined?Number(existing?.alertDays??15):Number(data.alertDays),
     acquiredAt:data.acquiredAt===undefined?(existing?.acquiredAt||null):(data.acquiredAt||null)
   };
-  if(!v.brand) fields.brand='Informe a marca';
+  if(v.brand.length<2) fields.brand='Informe a marca (mínimo 2 caracteres)';
   if(!v.model) fields.model='Informe o modelo';
-  // Cadastros novos devem usar somente o catálogo das 10 mais vendidas.
-  // Modelos antigos já salvos continuam editáveis sem troca obrigatória.
-  const listed = POPULAR_MODELS.some(b => b.brand.toLowerCase() === v.brand.toLowerCase()
-    && b.model.toLowerCase() === v.model.toLowerCase());
-  const unchangedLegacy = !!existing && existing.brand.toLowerCase() === v.brand.toLowerCase()
-    && existing.model.toLowerCase() === v.model.toLowerCase();
-  if (v.brand && v.model && !listed && !unchangedLegacy) {
-    fields.model = 'Escolha um dos 10 modelos mais vendidos';
-  }
   if(!Number.isInteger(v.year)||v.year<1900||v.year>new Date().getFullYear()+1) fields.year='Ano inválido';
   if(!Number.isInteger(v.mileage)||v.mileage<0) fields.mileage='Quilometragem inválida';
   if(!Number.isInteger(v.avgKmMonth)||v.avgKmMonth<0||v.avgKmMonth>20000) fields.avgKmMonth='Rodagem mensal inválida';
@@ -194,7 +185,7 @@ const server = http.createServer(async (req,res)=>{
   const route=url.pathname;
   try {
     if(route==='/health' && req.method==='GET') return send(res,200,{status:'ok',app:'MotoCare',version:'3.0.0'});
-    if(route==='/motorcycle-models' && req.method==='GET') return send(res,200,{items:POPULAR_MODELS,period:'2026-10'});
+    if(route==='/motorcycle-models' && req.method==='GET') return send(res,200,{items:POPULAR_MODELS,period:'2026',total:POPULAR_MODELS.length});
     if(route==='/auth/register' && req.method==='POST') {
       const p=await body(req);const name=String(p.name||'').trim(),email=String(p.email||'').trim().toLowerCase(),password=String(p.password||'');
       const fields={};if(name.length<2)fields.name='Informe pelo menos 2 caracteres';if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))fields.email='E-mail inválido';if(password.length<6)fields.password='Use pelo menos 6 caracteres';

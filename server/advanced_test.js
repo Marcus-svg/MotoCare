@@ -81,6 +81,20 @@ const {spawn}=require('node:child_process');const assert=require('node:assert/st
   await stop();await start();r=await api('/me','GET',null,token);assert.equal(r.status,200);
   r=await api('/motorcycles/'+bike.id,'GET',null,other);assert.equal(r.status,404);
   r=await api('/plans?motorcycleId='+bike.id,'GET',null,token);assert.equal(r.status,200);assert.ok(r.data.items.length>=12);
+  // Verificar links oficiais para outras marcas brasileiras (case-insensitive) e modelo manual.
+  r=await api('/motorcycles','POST',{brand:'royal enfield',model:'Meteor 350',year:2025,plate:'',mileage:1200,notes:''},token);
+  assert.equal(r.status,201);const reBike=r.data;
+  r=await api('/maintenance-guide?motorcycleId='+reBike.id,'GET',null,token);
+  assert.equal(r.status,200);
+  assert.ok(r.data.officialManualUrl.includes('royalenfield.com'));
+  r=await api('/motorcycles/'+reBike.id,'PUT',{...reBike,mileage:1950},token);assert.equal(r.status,200);
+  r=await api('/mileage-history?motorcycleId='+reBike.id,'GET',null,token);
+  assert.equal(r.status,200);assert.equal(r.data.items.length,2);assert.equal(r.data.items[1].mileage,1950);
+  r=await api('/mileage-history?motorcycleId='+reBike.id,'GET',null,other);assert.equal(r.status,404);
+  r=await api('/motorcycles','POST',{brand:'Marca Custom',model:'Modelo Especial',year:2021,plate:'',mileage:5000,notes:''},token);
+  assert.equal(r.status,201);const customMoto=r.data;
+  r=await api('/maintenance-guide?motorcycleId='+customMoto.id,'GET',null,token);
+  assert.equal(r.status,200);assert.equal(r.data.officialManualUrl,'');
   r=await api('/auth/logout','POST',null,token);assert.equal(r.status,204);
   r=await api('/me','GET',null,token);assert.equal(r.status,401);
   console.log('PASSOU PRO: modelo/versão, histórico desconhecido, planos, 7 verificações, combustíveis, orçamentos, peças, imagens, assistente por regras, persistência de token e isolamento.');

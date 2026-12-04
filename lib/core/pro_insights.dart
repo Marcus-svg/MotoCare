@@ -9,7 +9,11 @@ class ProInsights {
     final due=item['due'];if(due is! Map)return 'Intervalo não confirmado';
     final parts=<String>[];
     if(due['nextKm'] is num)parts.add('Previsão aos ${kmBr((due['nextKm'] as num).toInt())} km');
-    if(due['nextDate']!=null)parts.add('Até ${due['nextDate']}');
+    if(due['nextDate']!=null){
+      final raw=due['nextDate'].toString();
+      final parsed=DateTime.tryParse(raw);
+      parts.add('Até ${parsed==null?raw:dateBr(parsed)}');
+    }
     if(parts.isEmpty)return 'Informe histórico e intervalos; confira o manual.';
     final next=due['nextKm'];
     if(next is num&&bike.avgKmMonth>0&&next>bike.mileage){

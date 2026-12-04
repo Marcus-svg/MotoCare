@@ -19,6 +19,10 @@ class ProRepository {
     await api.delete('/$resource/${Uri.encodeComponent(id)}');
   }
   Future<RecordMap> guide(String bikeId) async=>Map<String,dynamic>.from(await api.get('/maintenance-guide?motorcycleId=${Uri.encodeComponent(bikeId)}') as Map);
+  Future<List<RecordMap>> mileageHistory(String bikeId) async {
+    final response=await api.get('/mileage-history?motorcycleId=${Uri.encodeComponent(bikeId)}') as Map;
+    return (response['items'] as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();
+  }
   Future<RecordMap> answer(String bikeId,String question) async=>Map<String,dynamic>.from(await api.post('/assistant',{'motorcycleId':bikeId,'question':question}) as Map);
   Future<RecordMap> file(String id) async=>Map<String,dynamic>.from(await api.get('/files/${Uri.encodeComponent(id)}') as Map);
 }

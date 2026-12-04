@@ -24,10 +24,32 @@ const checkItems = [
   {key:'descanso',label:'Descanso lateral e fixações aparentes'},
 ];
 const officialLinks = {
- Honda:'https://www.honda.com.br/pos-venda/motos/manual-e-guia',
- Yamaha:'https://www.yamaha-motor.com.br/manuais-e-catalogos',
- Mottu:'https://mottu.com.br',
+  Honda: 'https://www.honda.com.br/pos-venda/motos/manuais',
+  Yamaha: 'https://www.yamaha-motor.com.br/',
+  Mottu: 'https://www.mottu.com.br/',
+  Shineray: 'https://www.shineray.com.br/',
+  Bajaj: 'https://bajaj.com.br/',
+  'Royal Enfield': 'https://www.royalenfield.com/br/pt/support/owners-manual/',
+  Suzuki: 'https://suzukimotos.com.br/',
+  Haojue: 'https://haojuemotos.com.br/manual',
+  'BMW Motorrad': 'https://www.bmw-motorrad.com.br/pt/service/manuals.html',
+  BMW: 'https://www.bmw-motorrad.com.br/pt/service/manuals.html',
+  Triumph: 'https://www.triumphmotorcycles.com.br/for-the-ride/owners',
+  Kawasaki: 'https://www.kawasakibrasil.com/pt_br/service/ownercenter.html',
+  Dafra: 'https://www.daframotos.com.br/',
+  Ducati: 'https://www.ducati.com/br/pt/servicos/manuais',
+  'Harley-Davidson': 'https://www.harley-davidson.com/br/pt/content/owners/maintenance.html',
+  KTM: 'https://www.ktm.com/pt-br/manuals.html',
+  Zontes: 'https://zontesmotos.com.br/',
+  CFMoto: 'https://www.cfmoto.com.br/',
+  Avelloz: 'https://avelloz.com.br/',
 };
+const officialLinksByKey = Object.fromEntries(
+  Object.entries(officialLinks).map(([k, v]) => [k.toLowerCase(), v]),
+);
+function getOfficialLink(brand) {
+  return officialLinksByKey[String(brand ?? '').trim().toLowerCase()] || '';
+}
 const recallLink='https://www.gov.br/pt-br/servicos/realizar-consulta-sobre-recall-de-veiculos';
 function initialize(db) { for (const key of ['plans','inspections','fuels','quotes','parts','files','mileageHistory','sessionTokens']) db[key] ||= []; }
 function ownerBike(db,user,bikeId){return db.motorcycles.find(b=>b.id===bikeId && b.userId===user.id);}
@@ -74,9 +96,9 @@ function checkValid(data,type,db,user){
 }
 function initialPlans(bike,userId,makeId){
   const result=guides.map(g=>({id:makeId('plan'),userId,motorcycleId:bike.id,category:g.category,title:g.title,action:g.action,
-    intervalKm:null,intervalDays:null,intervalMonths:null,lastKm:null,lastDate:null,sourceStatus:'general',sourceLabel:'Checklist informativo - verificar manual',sourceUrl:officialLinks[bike.brand]||'',notes:g.note,templateKey:g.key}));
+    intervalKm:null,intervalDays:null,intervalMonths:null,lastKm:null,lastDate:null,sourceStatus:'general',sourceLabel:'Checklist informativo - verificar manual',sourceUrl:getOfficialLink(bike.brand),notes:g.note,templateKey:g.key}));
   // A referência oficial da CG 160 2025 cobre revisão; exige confirmação de versão, compra e última revisão.
-  if(bike.brand==='Honda'&&bike.model==='CG 160'&&bike.year===2025) result.unshift({id:makeId('plan'),userId,motorcycleId:bike.id,
+  if(bike.brand.toLowerCase()==='honda'&&bike.model.toLowerCase()==='cg 160'&&bike.year===2025) result.unshift({id:makeId('plan'),userId,motorcycleId:bike.id,
     category:'Revisão',title:'Revisão programada CG 160 2025',action:'Consultar plano da versão exata',intervalKm:6000,intervalDays:null,intervalMonths:6,
     lastKm:null,lastDate:null,sourceStatus:'official',sourceLabel:'Honda - comunicado CG 160 2025 (após a 1ª revisão)',
     sourceUrl:'https://saladeimprensa.honda.com.br/releases/honda-cg-160-2025-nova-geracao-da-motocicleta-preferida-dos-brasileiros-traz-importantes',notes:'A primeira revisão é aos 1.000 km ou seis meses; revisões seguintes a cada 6.000 km ou seis meses, conforme comunicado Honda. Confirme manual e versão. Não é considerado em dia sem histórico.'});
@@ -115,9 +137,17 @@ async function handle(ctx){
     const bike=ownerBike(db,user,url.searchParams.get('motorcycleId'));
     if(!bike)return error(res,404,'not_found','Moto não encontrada');
     const plans=db.plans.filter(x=>x.motorcycleId===bike.id&&x.userId===user.id);
-    return send(res,200,{checklist:guides,inspectionItems:checkItems,officialManualUrl:officialLinks[bike.brand]||'',recallUrl:recallLink,
+    return send(res,200,{checklist:guides,inspectionItems:checkItems,officialManualUrl:getOfficialLink(bike.brand),recallUrl:recallLink,
       sourceNote:'Itens gerais não possuem prazo universal; só intervalos confirmados pelo modelo/ano podem ser sugeridos.',
       plans:plans.map(p=>({...p,due:planStatus(p,bike)}))});
+  }
+  if(route==='/mileage-history'&&req.method==='GET'){
+    const bike=ownerBike(db,user,url.searchParams.get('motorcycleId'));
+    if(!bike)return error(res,404,'not_found','Moto não encontrada');
+    const items=db.mileageHistory
+      .filter(x=>x.motorcycleId===bike.id&&x.userId===user.id)
+      .sort((a,b)=>a.date.localeCompare(b.date)||(a.mileage-b.mileage));
+    return send(res,200,{items});
   }
   if(route==='/assistant'&&req.method==='POST'){
     const p=await body(req);const bike=ownerBike(db,user,p.motorcycleId);
@@ -132,7 +162,7 @@ async function handle(ctx){
       ?`Para sua ${bike.brand} ${bike.model} (${bike.year}), odômetro ${bike.mileage} km: ${overdue} prazos vencidos e ${unknown} itens sem histórico/intervalo confirmado. Abra Plano de manutenção para conferir cada serviço. Não assumimos que um serviço está em dia sem confirmação.`
       :related.length?`${related.slice(0,3).map(x=>x.title+': '+x.note).join(' ')} Os prazos e especificações dependem do manual da versão exata.`
       :'Posso ajudar a localizar inspeções, revisões, peças, combustível, orçamento e histórico no MotoCare. Os intervalos devem ser confirmados no manual da versão exata da sua moto.';
-    return send(res,200,{answer:response,engine:'regras_locais',sourceUrl:officialLinks[bike.brand]||'',
+    return send(res,200,{answer:response,engine:'regras_locais',sourceUrl:getOfficialLink(bike.brand),
       safety:important?'Sintomas nos freios, direção, pneus ou vazamentos podem comprometer a segurança. Evite pilotar e procure avaliação técnica quando houver suspeita de falha.':'Esta orientação é informativa, não é diagnóstico mecânico nem substitui o manual.'});
   }
   const match=route.match(/^\/(plans|inspections|fuels|quotes|parts|files)(?:\/([^/]+))?$/);

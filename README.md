@@ -47,7 +47,7 @@ Em outro terminal (raiz do projeto): `flutter run -d chrome`.
 
 ## Recursos utilizáveis
 
-- **10 motos mais vendidas**: opções de cadastro (catálogo fixo de outubro/2026). Cadastre ano, versão, km, uso, histórico e rodagem mensal. Não há motos reais predefinidas.
+- **Catálogo Brasil completo + cadastro livre**: 185 modelos de 21 marcas comercializadas no Brasil (Honda, Yamaha, Mottu, Shineray, Bajaj, Royal Enfield, Haojue, Suzuki, Dafra, BMW Motorrad, Triumph, Kawasaki, Zontes, Avelloz, Ducati, Harley-Davidson, KTM, CFMoto, MXF, Voltz e Watts), com filtro por marca, busca e opção de digitar qualquer outro modelo manualmente. Não há motos fictícias predefinidas.
 - **Autenticação REST**: login, cadastro, token salvo no dispositivo, reabertura com sessão persistente (token armazenado no servidor por hash e validade de 30 dias), logout.
 - **Garagem e histórico**: CRUD de motos e serviços, custos e atualização do odômetro.
 - **Plano por moto**: 12 itens informativos de inspeção + 1 orientação oficial para CG 160 **ano 2025**. Itens sem histórico/intervalo são marcados **desconhecidos**, não em dia.
@@ -85,7 +85,7 @@ A fonte exata do manual fornecido com a motocicleta deve prevalecer quando houve
 
 ```text
 lib/
-  catalog/         # 10 modelos populares
+  catalog/         # catálogo completo de motos no Brasil (21 marcas, 185 modelos)
   core/            # API, sessão, garagem, cálculos, rascunhos offline
   models/          # moto e manutenção
   scenes/
